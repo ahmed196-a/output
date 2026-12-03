@@ -4,26 +4,13 @@ import { createServerSupabaseClient } from "@/lib/supabase-server";
 import { getPurchasedNumbers, isTelnyxConfigured } from "@/lib/telnyx-api";
 import { listRetellPhoneNumbers } from "@/lib/retell-api";
 
-async function getFallbackUserId(): Promise<string | null> {
-  try {
-    const supabase = createServerSupabaseClient();
-    const { data: users } = await supabase.from("users").select("id").limit(1);
-    if (users && users.length > 0) {
-      return users[0].id;
-    }
-  } catch (e) {}
-  return null;
-}
-
 export async function GET(req: NextRequest) {
   try {
     const payload = await verifyRequestJwt(req);
-    let userId = payload?.sub || null;
-    const fallbackUserId = await getFallbackUserId();
-
-    if (!userId) {
-      userId = fallbackUserId;
+    if (!payload?.sub) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
+    const userId = payload.sub;
 
     const retellNumberAgentMap = new Map<string, string>();
     try {
@@ -63,16 +50,11 @@ export async function GET(req: NextRequest) {
     // 1. Query `phone_numbers` table for THIS user with status = 'success' or 'active'
     try {
       const supabase = createServerSupabaseClient();
-      let query = supabase
+      const query = supabase
         .from("phone_numbers")
         .select("*")
+        .eq("user_id", userId)
         .order("created_at", { ascending: false });
-
-      if (userId && fallbackUserId && userId !== fallbackUserId) {
-        query = query.or(`user_id.eq.${userId},user_id.eq.${fallbackUserId}`);
-      } else if (userId) {
-        query = query.eq("user_id", userId);
-      }
 
       const { data: dbNumbers } = await query;
       if (dbNumbers && dbNumbers.length > 0) {
@@ -105,16 +87,11 @@ export async function GET(req: NextRequest) {
     // 2. Also query `phone_orders` table for THIS user with status = 'success' or 'active'
     try {
       const supabase = createServerSupabaseClient();
-      let query = supabase
+      const query = supabase
         .from("phone_orders")
         .select("*")
+        .eq("user_id", userId)
         .order("created_at", { ascending: false });
-
-      if (userId && fallbackUserId && userId !== fallbackUserId) {
-        query = query.or(`user_id.eq.${userId},user_id.eq.${fallbackUserId}`);
-      } else if (userId) {
-        query = query.eq("user_id", userId);
-      }
 
       const { data: dbOrders } = await query;
       if (dbOrders && dbOrders.length > 0) {

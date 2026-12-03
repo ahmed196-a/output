@@ -1,8 +1,12 @@
+import { requireAdmin } from "@/lib/jwt-auth";
 import { NextResponse } from "next/server";
 import { listRetellVoices, cloneRetellVoice, searchRetellVoices } from "@/lib/retell-api";
 import { cloneVoiceSchema, searchVoiceSchema } from "@/lib/validations/retell";
 
 export async function GET(request: Request) {
+  const auth = await requireAdmin(request, ["super_admin", "admin", "operations", "support"]);
+  if (auth.error) return auth.error;
+
   try {
     const { searchParams } = new URL(request.url);
     const query = searchParams.get("query");
@@ -28,6 +32,9 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
+  const auth = await requireAdmin(request, ["super_admin", "admin", "operations", "support"]);
+  if (auth.error) return auth.error;
+
   try {
     const body = await request.json();
     const validation = cloneVoiceSchema.safeParse(body);

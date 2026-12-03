@@ -1,3 +1,4 @@
+import { requireAdmin } from "@/lib/jwt-auth";
 import { NextResponse } from "next/server";
 import { searchKnowledgeBase } from "@/lib/retell-api";
 import { searchKbSchema } from "@/lib/validations/retell";
@@ -8,6 +9,9 @@ const searchKbRequestSchema = searchKbSchema.extend({
 });
 
 export async function POST(request: Request) {
+  const auth = await requireAdmin(request, ["super_admin", "admin", "operations", "support"]);
+  if (auth.error) return auth.error;
+
   try {
     const body = await request.json();
     const validation = searchKbRequestSchema.safeParse(body);

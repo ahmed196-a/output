@@ -1,7 +1,11 @@
+import { requireAuth } from "@/lib/jwt-auth";
 import { NextRequest, NextResponse } from "next/server";
 import { listRetellPhoneNumbers } from "@/lib/retell-api";
 
 export async function GET(req: NextRequest) {
+  const auth = await requireAuth(req);
+  if (auth.error) return auth.error;
+
   try {
     const numbers = await listRetellPhoneNumbers({ skipCache: true });
     return NextResponse.json(numbers);

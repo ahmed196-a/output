@@ -1,3 +1,4 @@
+import { requireAdmin } from "@/lib/jwt-auth";
 import { NextResponse } from "next/server";
 import { addKnowledgeBaseSources } from "@/lib/retell-api";
 import { createServerSupabaseClient } from "@/lib/supabase-server";
@@ -6,6 +7,9 @@ export async function POST(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  const auth = await requireAdmin(request, ["super_admin", "admin", "operations"]);
+  if (auth.error) return auth.error;
+
   try {
     const { id } = await params;
     const body = await request.json();

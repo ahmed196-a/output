@@ -1,9 +1,13 @@
+import { requireAuth } from "@/lib/jwt-auth";
 import { NextRequest, NextResponse } from 'next/server';
 import { associatePhoneNumberWithAgent } from '@/lib/retell-api';
 import { updateMockNumberAgent } from '@/lib/telnyx-api';
 import { createServerSupabaseClient } from '@/lib/supabase-server';
 
 export async function POST(req: NextRequest) {
+  const auth = await requireAuth(req);
+  if (auth.error) return auth.error;
+
   try {
     const body = await req.json();
     const { phoneNumber, agentId } = body;

@@ -3,13 +3,17 @@ import { NextRequest, NextResponse } from "next/server";
 import { verifyRequestJwt } from "@/lib/jwt-auth";
 import { createServerSupabaseClient } from "@/lib/supabase-server";
 
-const stripeKey = process.env.STRIPE_SECRET_KEY || "sk_test_mock_key";
-const stripe = new Stripe(stripeKey);
+const stripeKey = process.env.STRIPE_SECRET_KEY;
+const stripe = stripeKey ? new Stripe(stripeKey) : null;
 
 export async function POST(req: NextRequest) {
   const payload = await verifyRequestJwt(req);
-  if (!payload) {
+  if (!payload?.sub) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  if (!stripe) {
+    return NextResponse.json({ error: "Payment service is not configured." }, { status: 500 });
   }
 
   try {
@@ -19,18 +23,44 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "sessionId and invoiceId are required." }, { status: 400 });
     }
 
+    // Fail-closed Stripe session verification
+    let session: Stripe.Checkout.Session;
+    try {
+      session = await stripe.checkout.sessions.retrieve(sessionId);
+    } catch (err) {
+      console.error("[confirm-invoice] Stripe session retrieve failed:", err);
+      return NextResponse.json({ error: "Invalid or unverifiable Stripe payment session." }, { status: 400 });
+    }
+
+    if (session.payment_status !== "paid") {
+      return NextResponse.json({ error: "Payment not completed on Stripe." }, { status: 400 });
+    }
+
+    // Verify Stripe metadata matches both authenticated user and target invoice
+    if (session.metadata?.user_id !== payload.sub) {
+      return NextResponse.json({ error: "Payment session does not belong to this user." }, { status: 403 });
+    }
+
+    if (session.metadata?.invoice_id !== invoiceId) {
+      return NextResponse.json({ error: "Payment session does not match this invoice." }, { status: 400 });
+    }
+
     const supabase = createServerSupabaseClient();
 
-    // Verify session from Stripe if secret key is configured
-    if (process.env.STRIPE_SECRET_KEY) {
-      try {
-        const session = await stripe.checkout.sessions.retrieve(sessionId);
-        if (session.payment_status !== "paid" && session.status !== "complete") {
-          return NextResponse.json({ error: "Payment not completed on Stripe." }, { status: 400 });
-        }
-      } catch (err) {
-        console.warn("[confirm-invoice Stripe retrieve warn]", err);
-      }
+    // Prevent replay / double confirmation
+    const { data: existingInvoice, error: fetchErr } = await supabase
+      .from("invoices")
+      .select("*")
+      .eq("id", invoiceId)
+      .eq("user_id", payload.sub)
+      .single();
+
+    if (fetchErr || !existingInvoice) {
+      return NextResponse.json({ error: "Invoice not found." }, { status: 404 });
+    }
+
+    if (existingInvoice.status === "paid") {
+      return NextResponse.json({ success: true, alreadyPaid: true, invoice: existingInvoice });
     }
 
     // Mark invoice as paid in DB

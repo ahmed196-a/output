@@ -1,7 +1,11 @@
+import { requireAuth } from "@/lib/jwt-auth";
 import { NextRequest, NextResponse } from 'next/server';
 import { getComplianceRequirements, submitCompliance } from '@/lib/telnyx-api';
 
 export async function GET(req: NextRequest) {
+  const auth = await requireAuth(req);
+  if (auth.error) return auth.error;
+
   try {
     const { searchParams } = req.nextUrl;
     const subOrderId = searchParams.get('id');
@@ -22,6 +26,9 @@ export async function GET(req: NextRequest) {
 }
 
 export async function PATCH(req: NextRequest) {
+  const auth = await requireAuth(req);
+  if (auth.error) return auth.error;
+
   try {
     const body = await req.json();
     const { subOrderId, requirements } = body;

@@ -130,9 +130,18 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ success: true, message: "Account created successfully!" });
     }
 
+    const n8nWebhookSecret = process.env.N8N_WEBHOOK_SECRET;
+    if (!n8nWebhookSecret) {
+      console.error("[/api/register] N8N_WEBHOOK_SECRET is not configured.");
+      return NextResponse.json({ message: "Server misconfiguration." }, { status: 500 });
+    }
+
     const n8nRes = await fetch(n8nWebhookUrl, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        "Authorization": `Bearer ${n8nWebhookSecret}`,
+      },
       body: JSON.stringify({
         full_name,
         email,

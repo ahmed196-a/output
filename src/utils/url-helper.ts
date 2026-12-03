@@ -1,40 +1,35 @@
 import { NextRequest } from "next/server";
 
+const ALLOWED_PRODUCTION_HOSTS = new Set([
+  "callautomate.ai",
+  "www.callautomate.ai",
+  "app.callautomate.ai",
+]);
+
+function isAllowedOrigin(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return false;
+    const host = parsed.hostname.toLowerCase();
+    if (ALLOWED_PRODUCTION_HOSTS.has(host)) return true;
+    if (host.endsWith(".callautomate.ai") || host.endsWith(".vercel.app")) return true;
+    return false;
+  } catch {
+    return false;
+  }
+}
+
 /**
- * Returns the correct base application URL (e.g. "https://callautomate.ai" or "https://callautomate.vercel.app").
- *
- * Resolution Priority:
- * 1. Explicit production NEXT_PUBLIC_APP_URL environment variable (if not set to localhost).
- * 2. Dynamic extraction from incoming NextRequest headers (origin/host), resolving Vercel deployment domains automatically.
- * 3. VERCEL_URL environment variable provided by Vercel platform.
- * 4. Browser window location origin (for client-side execution).
- * 5. Fallback to NEXT_PUBLIC_APP_URL or "http://localhost:3000".
+ * Returns a trusted base application URL without blindly reflecting arbitrary
+ * Host/Origin request headers (prevents password/verification link poisoning).
  */
 export function getAppBaseUrl(req?: NextRequest): string {
-  // 1. If NEXT_PUBLIC_APP_URL is explicitly set to a production domain (not localhost), use it
+  // 1. Explicit production NEXT_PUBLIC_APP_URL environment variable (if not localhost)
   if (process.env.NEXT_PUBLIC_APP_URL && !process.env.NEXT_PUBLIC_APP_URL.includes("localhost")) {
     return process.env.NEXT_PUBLIC_APP_URL.replace(/\/$/, "");
   }
 
-  // 2. Extract dynamically from incoming HTTP request headers if available
-  if (req) {
-    const origin = req.headers.get("origin");
-    if (origin && !origin.includes("localhost")) {
-      return origin.replace(/\/$/, "");
-    }
-
-    const host = req.headers.get("host");
-    const proto = req.headers.get("x-forwarded-proto") || "https";
-    if (host && !host.includes("localhost")) {
-      return `${proto}://${host}`.replace(/\/$/, "");
-    }
-
-    if (req.nextUrl?.origin && !req.nextUrl.origin.includes("localhost")) {
-      return req.nextUrl.origin.replace(/\/$/, "");
-    }
-  }
-
-  // 3. Check Vercel system environment variable (e.g., callautomate.vercel.app)
+  // 2. Vercel system environment variable (platform-provided, trusted)
   if (process.env.VERCEL_URL) {
     const vercelUrl = process.env.VERCEL_URL.startsWith("http")
       ? process.env.VERCEL_URL
@@ -44,11 +39,27 @@ export function getAppBaseUrl(req?: NextRequest): string {
     }
   }
 
+  // 3. Only accept incoming request origin/host if it matches the trusted domain allowlist
+  if (req) {
+    const origin = req.headers.get("origin");
+    if (origin && isAllowedOrigin(origin)) {
+      return origin.replace(/\/$/, "");
+    }
+
+    const host = req.headers.get("host");
+    if (host) {
+      const candidate = `https://${host}`;
+      if (isAllowedOrigin(candidate)) {
+        return candidate.replace(/\/$/, "");
+      }
+    }
+  }
+
   // 4. Client-side browser window location fallback
   if (typeof window !== "undefined" && window.location.origin) {
     return window.location.origin.replace(/\/$/, "");
   }
 
-  // 5. Default fallback for development
+  // 5. Default fallback for local development
   return (process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000").replace(/\/$/, "");
 }

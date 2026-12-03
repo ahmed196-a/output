@@ -1,8 +1,12 @@
+import { requireAuth } from "@/lib/jwt-auth";
 import { NextResponse } from "next/server";
 import { createRetellPhoneCall } from "@/lib/retell-api";
 import { createPhoneCallSchema } from "@/lib/validations/retell";
 
 export async function POST(request: Request) {
+  const auth = await requireAuth(request);
+  if (auth.error) return auth.error;
+
   try {
     const body = await request.json();
     const validation = createPhoneCallSchema.safeParse(body);

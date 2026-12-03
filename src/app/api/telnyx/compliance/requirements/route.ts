@@ -1,7 +1,11 @@
+import { requireAuth } from "@/lib/jwt-auth";
 import { NextRequest, NextResponse } from 'next/server';
 import { getCountryRegulatoryRequirements } from '@/lib/telnyx-api';
 
 export async function GET(req: NextRequest) {
+  const auth = await requireAuth(req);
+  if (auth.error) return auth.error;
+
   try {
     const { searchParams } = req.nextUrl;
     const country = searchParams.get('country') || 'US';

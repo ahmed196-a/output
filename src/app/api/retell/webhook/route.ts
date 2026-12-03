@@ -4,12 +4,15 @@ import crypto from "crypto";
 
 const PROCESSED_EVENTS = new Set<string>();
 
-/** Verifies Retell webhook signature if secret is configured */
+/** Verifies Retell webhook signature strictly (fail-closed) */
 function verifyRetellSignature(payload: string, signature: string | null, secret: string): boolean {
-  if (!signature || !secret) return true;
+  if (!signature || !secret) return false;
   try {
     const expected = crypto.createHmac("sha256", secret).update(payload).digest("hex");
-    return crypto.timingSafeEqual(Buffer.from(signature), Buffer.from(expected));
+    const sigBuf = Buffer.from(signature);
+    const expBuf = Buffer.from(expected);
+    if (sigBuf.length !== expBuf.length) return false;
+    return crypto.timingSafeEqual(sigBuf, expBuf);
   } catch {
     return false;
   }
@@ -21,7 +24,12 @@ export async function POST(request: Request) {
     const signature = request.headers.get("x-retell-signature");
     const secret = process.env.RETELL_WEBHOOK_SECRET || "";
 
-    if (secret && !verifyRetellSignature(rawBody, signature, secret)) {
+    if (!secret) {
+      console.error("[/api/retell/webhook] RETELL_WEBHOOK_SECRET is not configured.");
+      return NextResponse.json({ error: "Webhook verification not configured" }, { status: 500 });
+    }
+
+    if (!verifyRetellSignature(rawBody, signature, secret)) {
       return NextResponse.json({ error: "Invalid webhook signature" }, { status: 401 });
     }
 

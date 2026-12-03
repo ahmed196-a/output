@@ -1,8 +1,12 @@
+import { requireAdmin } from "@/lib/jwt-auth";
 import { NextResponse } from "next/server";
 import { createBatchPhoneCall } from "@/lib/retell-api";
 import { createBatchCallSchema } from "@/lib/validations/retell";
 
 export async function POST(request: Request) {
+  const auth = await requireAdmin(request, ["super_admin", "admin", "operations"]);
+  if (auth.error) return auth.error;
+
   try {
     const body = await request.json();
     const validation = createBatchCallSchema.safeParse(body);

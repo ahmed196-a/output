@@ -1,6 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
+import { rateLimit } from "@/lib/rate-limit";
 
 export async function POST(req: NextRequest) {
+  const ip = req.headers.get("x-forwarded-for")?.split(",")[0].trim() || req.headers.get("x-real-ip") || "127.0.0.1";
+  const limitResult = await rateLimit(ip, 20, 60000);
+  if (!limitResult.success) {
+    return NextResponse.json({ error: "Too many messages. Please wait a moment." }, { status: 429 });
+  }
+
   try {
     const { message, chatId, sessionId } = await req.json();
 
@@ -11,12 +18,18 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const apiKey =
-      process.env.RETELL_API_KEY || "key_d51ed714f1a6bb8b97da838edcd2";
-    const agentId =
-      process.env.RETELL_CHAT_AGENT_ID || "agent_a8a99142d7f97a2ce123c0a0b4";
+    const apiKey = process.env.RETELL_API_KEY;
+    const agentId = process.env.RETELL_CHAT_AGENT_ID;
     const baseUrl =
       process.env.RETELL_BASE_URL || "https://api.retellai.com";
+
+    if (!apiKey || !agentId) {
+      console.error("[/api/chatbot] RETELL_API_KEY or RETELL_CHAT_AGENT_ID is not configured.");
+      return NextResponse.json(
+        { error: "Chatbot service is not configured." },
+        { status: 500 }
+      );
+    }
 
     let activeChatId = chatId;
 

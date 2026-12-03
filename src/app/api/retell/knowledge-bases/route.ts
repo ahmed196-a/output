@@ -3,25 +3,14 @@ import { listKnowledgeBases, createKnowledgeBase, getKnowledgeBase } from "@/lib
 import { verifyRequestJwt } from "@/lib/jwt-auth";
 import { createServerSupabaseClient } from "@/lib/supabase-server";
 
-async function getFallbackUserId(): Promise<string | null> {
-  try {
-    const supabase = createServerSupabaseClient();
-    const { data: users } = await supabase.from("users").select("id").limit(1);
-    if (users && users.length > 0) return users[0].id;
-  } catch (e) {}
-  return null;
-}
-
 export async function GET(req: NextRequest) {
   try {
     const payload = await verifyRequestJwt(req);
-    let userId = payload?.sub || null;
-    const userRole = payload?.role || 'owner';
-    if (!userId) userId = await getFallbackUserId();
-
-    if (!userId) {
-      return NextResponse.json([]);
+    if (!payload?.sub) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
+    const userId = payload.sub;
+    const userRole = payload.role || 'owner';
 
     const isSuperAdmin = ['super_admin', 'admin', 'operations', 'support'].includes(userRole);
 
@@ -98,8 +87,10 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   try {
     const payload = await verifyRequestJwt(req);
-    let userId = payload?.sub || null;
-    if (!userId) userId = await getFallbackUserId();
+    if (!payload?.sub) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+    const userId = payload.sub;
 
     const body = await req.json();
     const {

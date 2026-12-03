@@ -4,7 +4,6 @@ import { useState, useEffect, Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { CheckCircle2, Eye, EyeOff, Loader2, User, Mail, Lock, AlertCircle, PhoneCall, Headset, Calendar, Sparkles, ShieldCheck, ExternalLink, HelpCircle, Briefcase, HeartPulse, Utensils, Users, Star, BarChart3 } from "lucide-react";
-import { GoogleSignInButton } from "@/components/shared/GoogleSignInButton";
 import { CallAutomateLogoIcon } from "@/components/shared/call-automate-logo";
 import { AuthLayout } from "@/components/auth/AuthLayout";
 
@@ -65,8 +64,8 @@ function RegisterForm() {
           full_name: trimmedName,
           email: trimmedEmail,
           password,
-          plan_id: planId,
-          plan_name: planName,
+          plan_id: planId || (isFreeTrial ? "free_trial" : ""),
+          plan_name: planName || (isFreeTrial ? "free_trial" : ""),
           stripe_session_id: sessionId,
         }),
       });
@@ -162,22 +161,6 @@ function RegisterForm() {
           </span>
         </div>
       )}
-
-      {/* Google OAuth Button */}
-      <div className="mb-3">
-        <GoogleSignInButton label="Sign up with Google" onError={(err) => setErrorMsg(err)} />
-      </div>
-
-      {/* Divider */}
-      <div className="relative flex items-center justify-center mb-3">
-        <div className="w-full border-t" style={{ borderColor: "var(--border)" }} />
-        <span
-          className="absolute px-2 text-[8px] font-bold uppercase tracking-wider"
-          style={{ background: "var(--surface)", color: "var(--subtle-text)" }}
-        >
-          OR SIGN UP WITH EMAIL
-        </span>
-      </div>
 
       {/* Form controls */}
       <div className="space-y-2" onKeyDown={handleKeyDown}>

@@ -1,3 +1,4 @@
+import { requireAdmin } from "@/lib/jwt-auth";
 import { NextResponse } from "next/server";
 import { getRetellPhoneNumber, updateRetellPhoneNumber, deleteRetellPhoneNumber } from "@/lib/retell-api";
 import { updatePhoneNumberSchema } from "@/lib/validations/retell";
@@ -7,6 +8,9 @@ export async function GET(
   request: Request,
   { params }: { params: Promise<{ number: string }> }
 ) {
+  const auth = await requireAdmin(request, ["super_admin", "admin", "operations"]);
+  if (auth.error) return auth.error;
+
   try {
     const { number } = await params;
     const decodedNumber = decodeURIComponent(number);
@@ -25,6 +29,9 @@ export async function PATCH(
   request: Request,
   { params }: { params: Promise<{ number: string }> }
 ) {
+  const auth = await requireAdmin(request, ["super_admin", "admin", "operations"]);
+  if (auth.error) return auth.error;
+
   try {
     const { number } = await params;
     const decodedNumber = decodeURIComponent(number);
@@ -49,6 +56,9 @@ export async function DELETE(
   request: Request,
   { params }: { params: Promise<{ number: string }> }
 ) {
+  const auth = await requireAdmin(request, ["super_admin", "admin", "operations"]);
+  if (auth.error) return auth.error;
+
   try {
     const { number } = await params;
     const decodedNumber = decodeURIComponent(number);

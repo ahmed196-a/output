@@ -1,7 +1,11 @@
+import { requireAdmin } from "@/lib/jwt-auth";
 import { NextRequest, NextResponse } from "next/server";
 import { createServerSupabaseClient } from "@/lib/supabase-server";
 
 export async function GET(req: NextRequest) {
+  const auth = await requireAdmin(req, ["super_admin"]);
+  if (auth.error) return auth.error;
+
   try {
     const supabase = createServerSupabaseClient();
 

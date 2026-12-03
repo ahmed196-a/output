@@ -1,33 +1,23 @@
 import { NextRequest, NextResponse } from "next/server";
 import { listRetellPhoneNumbers, updateRetellPhoneNumber } from "@/lib/retell-api";
-import { verifyRequestJwt } from "@/lib/jwt-auth";
+import { requireAuth } from "@/lib/jwt-auth";
+import { canAccessAgent } from "@/lib/agent-auth";
 import { createServerSupabaseClient } from "@/lib/supabase-server";
-
-async function getFallbackUserId(): Promise<string | null> {
-  try {
-    const supabase = createServerSupabaseClient();
-    const { data: users } = await supabase.from("users").select("id").limit(1);
-    if (users && users.length > 0) {
-      return users[0].id;
-    }
-  } catch (e) {}
-  return null;
-}
 
 export async function GET(
   req: NextRequest,
   context: { params: Promise<{ agentId: string }> }
 ) {
+  const auth = await requireAuth(req);
+  if (auth.error) return auth.error;
+
   try {
     const { agentId } = await context.params;
-
-    const payload = await verifyRequestJwt(req);
-    let userId = payload?.sub || null;
-    const fallbackUserId = await getFallbackUserId();
-
-    if (!userId) {
-      userId = fallbackUserId;
+    if (!(await canAccessAgent(auth.payload, agentId))) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
+
+    const userId = auth.payload.sub;
 
     // 1. Fetch live Retell phone numbers map for agent attachment info
     const retellNumberMap = new Map<string, any>();
@@ -47,16 +37,11 @@ export async function GET(
 
     try {
       const supabase = createServerSupabaseClient();
-      let query = supabase
+      const query = supabase
         .from("phone_numbers")
         .select("*")
+        .eq("user_id", userId)
         .order("created_at", { ascending: false });
-
-      if (userId && fallbackUserId && userId !== fallbackUserId) {
-        query = query.or(`user_id.eq.${userId},user_id.eq.${fallbackUserId}`);
-      } else if (userId) {
-        query = query.eq("user_id", userId);
-      }
 
       const { data: dbNumbers } = await query;
       if (dbNumbers && dbNumbers.length > 0) {
@@ -83,16 +68,11 @@ export async function GET(
     // 3. Also check `phone_orders` table for THIS user with status = 'success' or 'active'
     try {
       const supabase = createServerSupabaseClient();
-      let query = supabase
+      const query = supabase
         .from("phone_orders")
         .select("*")
+        .eq("user_id", userId)
         .order("created_at", { ascending: false });
-
-      if (userId && fallbackUserId && userId !== fallbackUserId) {
-        query = query.or(`user_id.eq.${userId},user_id.eq.${fallbackUserId}`);
-      } else if (userId) {
-        query = query.eq("user_id", userId);
-      }
 
       const { data: dbOrders } = await query;
       if (dbOrders && dbOrders.length > 0) {
@@ -173,8 +153,14 @@ export async function PATCH(
   req: NextRequest,
   context: { params: Promise<{ agentId: string }> }
 ) {
+  const auth = await requireAuth(req);
+  if (auth.error) return auth.error;
+
   try {
     const { agentId } = await context.params;
+    if (!(await canAccessAgent(auth.payload, agentId))) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
     const body = await req.json();
     const { phone_number, action } = body;
 

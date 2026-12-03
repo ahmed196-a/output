@@ -2,7 +2,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
 import { createServerSupabaseClient } from "@/lib/supabase-server";
-import { verifyRequestJwt, requireRole } from "@/lib/jwt-auth";
+import { verifyRequestJwt, requireRole, ROLE_PRIORITY } from "@/lib/jwt-auth";
 
 export async function PATCH(
   req: NextRequest,
@@ -19,6 +19,38 @@ export async function PATCH(
   const { fullName, email, newPassword, isActive, role, resellerId, commissionRate } = body;
 
   const supabase = createServerSupabaseClient();
+
+  // Fetch target user to enforce role-hierarchy checks
+  const { data: targetUser, error: targetError } = await supabase
+    .from("users")
+    .select("id, role")
+    .eq("id", customerId)
+    .single();
+
+  if (targetError || !targetUser) {
+    return NextResponse.json({ error: "Customer not found." }, { status: 404 });
+  }
+
+  const actorPriority = ROLE_PRIORITY[payload.role] ?? 0;
+  const targetPriority = ROLE_PRIORITY[targetUser.role] ?? 0;
+
+  // Prevent modifying equal or higher-privileged accounts (except super_admin editing non-super_admin)
+  if (payload.role !== "super_admin" && actorPriority <= targetPriority) {
+    return NextResponse.json(
+      { error: "Forbidden: Cannot modify an equal or higher-privileged account." },
+      { status: 403 }
+    );
+  }
+
+  // Only super_admin is permitted to change user roles
+  if (role !== undefined && role !== targetUser.role) {
+    if (payload.role !== "super_admin") {
+      return NextResponse.json(
+        { error: "Forbidden: Only super_admin can modify user roles." },
+        { status: 403 }
+      );
+    }
+  }
 
   const updates: Record<string, unknown> = {
     updated_at: new Date().toISOString(),
@@ -47,7 +79,7 @@ export async function PATCH(
     updates.is_active = isActive;
   }
 
-  if (role !== undefined && ["owner", "super_admin", "reseller"].includes(role)) {
+  if (role !== undefined && payload.role === "super_admin" && ["owner", "super_admin", "reseller", "operations", "support", "finance"].includes(role)) {
     updates.role = role;
   }
 

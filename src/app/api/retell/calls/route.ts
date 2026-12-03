@@ -1,3 +1,4 @@
+import { requireAuth } from "@/lib/jwt-auth";
 import { NextResponse } from "next/server";
 import { listRetellCalls, stopRetellCall } from "@/lib/retell-api";
 import { z } from "zod";
@@ -8,6 +9,9 @@ const stopCallPayloadSchema = z.object({
 });
 
 export async function GET(request: Request) {
+  const auth = await requireAuth(request);
+  if (auth.error) return auth.error;
+
   try {
     const { searchParams } = new URL(request.url);
     const filter: Record<string, unknown> = {};
@@ -26,6 +30,9 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
+  const auth = await requireAuth(request);
+  if (auth.error) return auth.error;
+
   try {
     const body = await request.json();
     const validation = stopCallPayloadSchema.safeParse(body);

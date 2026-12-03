@@ -1,7 +1,11 @@
+import { requireAuth } from "@/lib/jwt-auth";
 import { NextRequest, NextResponse } from 'next/server';
 import { triggerExternalRequirementAction } from '@/lib/telnyx-api';
 
 export async function POST(req: NextRequest) {
+  const auth = await requireAuth(req);
+  if (auth.error) return auth.error;
+
   try {
     const body = await req.json();
     const { requirementId, subOrderId } = body;

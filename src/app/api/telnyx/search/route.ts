@@ -1,8 +1,12 @@
+import { requireAuth } from "@/lib/jwt-auth";
 import { NextRequest, NextResponse } from 'next/server';
 import { searchAvailableNumbers } from '@/lib/telnyx-api';
 import { SearchFilters, PhoneNumberCapability, PhoneNumberType } from '@/types/telecom';
 
 export async function GET(req: NextRequest) {
+  const auth = await requireAuth(req);
+  if (auth.error) return auth.error;
+
   try {
     const { searchParams } = req.nextUrl;
     const country = searchParams.get('country') || 'US';

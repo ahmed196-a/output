@@ -1,8 +1,12 @@
+import { requireAdmin } from "@/lib/jwt-auth";
 import { NextResponse } from "next/server";
 import { listTests, createTestDefinition, runBatchTests } from "@/lib/retell-api";
 import { createTestDefSchema, runBatchTestSchema } from "@/lib/validations/retell";
 
 export async function GET(request: Request) {
+  const auth = await requireAdmin(request, ["super_admin", "admin", "operations"]);
+  if (auth.error) return auth.error;
+
   try {
     const correlationId = request.headers.get("x-correlation-id") || undefined;
     const tests = await listTests({ correlationId });
@@ -16,6 +20,9 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
+  const auth = await requireAdmin(request, ["super_admin", "admin", "operations"]);
+  if (auth.error) return auth.error;
+
   try {
     const body = await request.json();
     const correlationId = request.headers.get("x-correlation-id") || undefined;

@@ -1,3 +1,4 @@
+import { requireAuth } from "@/lib/jwt-auth";
 import { NextResponse } from "next/server";
 import { getRetellCall, updateLiveCall } from "@/lib/retell-api";
 import { updateLiveCallSchema } from "@/lib/validations/retell";
@@ -6,6 +7,9 @@ export async function GET(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  const auth = await requireAuth(request);
+  if (auth.error) return auth.error;
+
   try {
     const { id } = await params;
     const correlationId = request.headers.get("x-correlation-id") || undefined;
@@ -23,6 +27,9 @@ export async function PATCH(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  const auth = await requireAuth(request);
+  if (auth.error) return auth.error;
+
   try {
     const { id } = await params;
     const body = await request.json();

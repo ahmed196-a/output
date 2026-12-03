@@ -1,3 +1,5 @@
+import { requireAuth } from "@/lib/jwt-auth";
+import { canAccessAgent } from "@/lib/agent-auth";
 import { NextRequest, NextResponse } from "next/server";
 import { createServerSupabaseClient } from "@/lib/supabase-server";
 import {
@@ -40,6 +42,13 @@ export async function POST(
   req: NextRequest,
   context: { params: Promise<{ agentId: string }> }
 ) {
+  const auth = await requireAuth(req);
+  if (auth.error) return auth.error;
+  const { agentId: _authAgentId } = await context.params;
+  if (!(await canAccessAgent(auth.payload, _authAgentId))) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
+
   try {
     const { agentId } = await context.params;
     const body = await req.json();

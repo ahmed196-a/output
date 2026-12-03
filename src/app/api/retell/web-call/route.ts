@@ -1,8 +1,13 @@
+import { requireAuth } from "@/lib/jwt-auth";
+import { canAccessAgent } from "@/lib/agent-auth";
 import { NextRequest, NextResponse } from 'next/server';
 import { createRetellWebCall } from '@/lib/retell-api';
 import { createServerSupabaseClient } from '@/lib/supabase-server';
 
 export async function POST(req: NextRequest) {
+  const auth = await requireAuth(req);
+  if (auth.error) return auth.error;
+
   try {
     const body = await req.json();
     const { agentId, retell_agent_id, agent_override } = body;
@@ -11,6 +16,10 @@ export async function POST(req: NextRequest) {
 
     if (!targetAgentId) {
       return NextResponse.json({ message: 'agentId is required' }, { status: 400 });
+    }
+
+    if (!(await canAccessAgent(auth.payload, targetAgentId))) {
+      return NextResponse.json({ message: 'Forbidden' }, { status: 403 });
     }
 
     try {

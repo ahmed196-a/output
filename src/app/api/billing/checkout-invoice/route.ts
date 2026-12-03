@@ -4,13 +4,16 @@ import { verifyRequestJwt } from "@/lib/jwt-auth";
 import { createServerSupabaseClient } from "@/lib/supabase-server";
 import { getAppBaseUrl } from "@/utils/url-helper";
 
-const stripeKey = process.env.STRIPE_SECRET_KEY || "sk_test_mock_key";
-const stripe = new Stripe(stripeKey);
+const stripeKey = process.env.STRIPE_SECRET_KEY;
+const stripe = stripeKey ? new Stripe(stripeKey) : null;
 
 export async function POST(req: NextRequest) {
   const payload = await verifyRequestJwt(req);
   if (!payload) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+  if (!stripe) {
+    return NextResponse.json({ error: "Payment service is not configured." }, { status: 500 });
   }
 
   try {

@@ -75,12 +75,14 @@ export async function middleware(request: NextRequest) {
   ].filter(Boolean);
 
   let hasSession = false;
+  let userRole: string | null = null;
 
   for (const tokenStr of rawCandidates) {
     if (tokenStr && tokenStr !== "1") {
       try {
-        await jwtVerify(tokenStr, JWT_SECRET);
+        const { payload } = await jwtVerify(tokenStr, JWT_SECRET);
         hasSession = true;
+        userRole = typeof payload.role === "string" ? payload.role : null;
         break;
       } catch {
         // Continue checking next candidate
@@ -99,6 +101,16 @@ export async function middleware(request: NextRequest) {
     return addSecurityHeaders(NextResponse.redirect(loginUrl), nonce);
   }
 
+  // 1b. Authenticated non-admin trying to access /admin/* → redirect to dashboard
+  if (isAdminRoute && hasSession && (!userRole || !ADMIN_ROLES.has(userRole))) {
+    return addSecurityHeaders(NextResponse.redirect(new URL("/dashboard", request.url)), nonce);
+  }
+
+  // 1c. Authenticated non-reseller/non-admin trying to access /reseller/* → redirect to dashboard
+  if (isResellerRoute && hasSession && userRole !== "reseller" && (!userRole || !ADMIN_ROLES.has(userRole))) {
+    return addSecurityHeaders(NextResponse.redirect(new URL("/dashboard", request.url)), nonce);
+  }
+
   // 2. Handling /auth/login route
   if (pathname.startsWith("/auth/login")) {
     const reason = searchParams.get("reason");
@@ -115,7 +127,16 @@ export async function middleware(request: NextRequest) {
 
     if (hasSession) {
       const nextParam = searchParams.get("next");
-      const dest = nextParam && nextParam.startsWith("/") ? nextParam : "/dashboard";
+      const safeNext =
+        nextParam && nextParam.startsWith("/") && !nextParam.startsWith("//") && !nextParam.startsWith("/\\")
+          ? nextParam
+          : null;
+      const defaultDest = userRole && ADMIN_ROLES.has(userRole)
+        ? "/admin/agents"
+        : userRole === "reseller"
+        ? "/reseller"
+        : "/dashboard";
+      const dest = safeNext ?? defaultDest;
       return addSecurityHeaders(NextResponse.redirect(new URL(dest, request.url)), nonce);
     }
   }

@@ -6,8 +6,11 @@ import { listRetellAgents, listRetellPhoneNumbers, getRetellAgent } from '@/lib/
 export async function GET(req: NextRequest) {
   try {
     const payload = await verifyRequestJwt(req);
-    if (payload && !requireRole(payload, ['super_admin', 'admin', 'operations', 'owner', 'support', 'finance', 'reseller'])) {
-      return NextResponse.json({ message: 'Unauthorized. Access required.' }, { status: 403 });
+    if (!payload) {
+      return NextResponse.json({ message: 'Unauthorized.' }, { status: 401 });
+    }
+    if (!requireRole(payload, ['super_admin', 'admin', 'operations', 'support'])) {
+      return NextResponse.json({ message: 'Forbidden. Admin access required.' }, { status: 403 });
     }
 
     const supabase = createServerSupabaseClient();

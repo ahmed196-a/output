@@ -3,21 +3,13 @@ import { createNumberOrder, getOrders, cancelOrder, isTelnyxConfigured } from '@
 import { verifyRequestJwt, requireRole } from '@/lib/jwt-auth';
 import { createServerSupabaseClient } from '@/lib/supabase-server';
 
-async function getFallbackUserId(): Promise<string | null> {
-  try {
-    const supabase = createServerSupabaseClient();
-    const { data: users } = await supabase.from('users').select('id').limit(1);
-    if (users && users.length > 0) {
-      return users[0].id;
-    }
-  } catch (e) {}
-  return null;
-}
-
 export async function GET(req: NextRequest) {
   try {
     const payload = await verifyRequestJwt(req);
-    const isAdmin = payload && requireRole(payload, ['super_admin', 'admin', 'operations']);
+    if (!payload?.sub) {
+      return NextResponse.json({ message: 'Unauthorized' }, { status: 401 });
+    }
+    const isAdmin = requireRole(payload, ['super_admin', 'admin', 'operations']);
 
     // Fallback to mock orders in Sandbox/Development mode
     if (!isTelnyxConfigured()) {
@@ -39,13 +31,7 @@ export async function GET(req: NextRequest) {
 
     // If not an admin, only show the user's own orders
     if (!isAdmin) {
-      let userId = payload?.sub || null;
-      if (!userId) {
-        userId = await getFallbackUserId();
-      }
-      if (userId) {
-        query = query.eq('user_id', userId);
-      }
+      query = query.eq('user_id', payload.sub);
     }
 
     const { data: dbOrders, error } = await query.order('created_at', { ascending: false });
@@ -165,12 +151,14 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   try {
     const payload = await verifyRequestJwt(req);
-    const isAdmin = payload && requireRole(payload, ['super_admin', 'admin', 'operations']);
-    
-    let userId = payload?.sub || null;
-    if (!userId) {
-      userId = await getFallbackUserId();
+    if (!payload?.sub) {
+      return NextResponse.json({ message: 'Unauthorized' }, { status: 401 });
     }
+    const isAdmin = requireRole(payload, ['super_admin', 'admin', 'operations']);
+    if (!isAdmin) {
+      return NextResponse.json({ message: 'Forbidden: Admin access required for direct orders.' }, { status: 403 });
+    }
+    const userId = payload.sub;
 
     const body = await req.json();
     const { phoneNumber, customerReference, userId: bodyUserId, cost, regulatoryRequirements } = body;
@@ -255,12 +243,11 @@ export async function POST(req: NextRequest) {
 export async function DELETE(req: NextRequest) {
   try {
     const payload = await verifyRequestJwt(req);
-    const isAdmin = payload && requireRole(payload, ['super_admin', 'admin', 'operations']);
-    
-    let userId = payload?.sub || null;
-    if (!userId) {
-      userId = await getFallbackUserId();
+    if (!payload?.sub) {
+      return NextResponse.json({ message: 'Unauthorized' }, { status: 401 });
     }
+    const isAdmin = requireRole(payload, ['super_admin', 'admin', 'operations']);
+    const userId = payload.sub;
 
     const { searchParams } = new URL(req.url);
     const orderId = searchParams.get('id') || searchParams.get('orderId');
@@ -272,10 +259,14 @@ export async function DELETE(req: NextRequest) {
     const supabase = createServerSupabaseClient();
 
     let query = supabase.from('phone_orders').select('*').eq('order_id', orderId);
-    if (!isAdmin && userId) {
+    if (!isAdmin) {
       query = query.eq('user_id', userId);
     }
     const { data: dbOrder } = await query.maybeSingle();
+
+    if (!isAdmin && !dbOrder) {
+      return NextResponse.json({ message: 'Forbidden: Order not found or not owned by user.' }, { status: 403 });
+    }
 
     try {
       await cancelOrder(orderId);

@@ -1,3 +1,4 @@
+import { requireAdmin } from "@/lib/jwt-auth";
 import { NextResponse } from "next/server";
 import { createServerSupabaseClient } from "@/lib/supabase-server";
 import { listRetellPhoneNumbers, createRetellPhoneNumber } from "@/lib/retell-api";
@@ -5,6 +6,9 @@ import { createPhoneNumberSchema } from "@/lib/validations/retell";
 import { getPurchasedNumbers, isTelnyxConfigured } from "@/lib/telnyx-api";
 
 export async function GET(request: Request) {
+  const auth = await requireAdmin(request, ["super_admin", "admin", "operations"]);
+  if (auth.error) return auth.error;
+
   try {
     const supabase = createServerSupabaseClient();
     const correlationId = request.headers.get("x-correlation-id") || undefined;
@@ -156,6 +160,9 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
+  const auth = await requireAdmin(request, ["super_admin", "admin", "operations"]);
+  if (auth.error) return auth.error;
+
   try {
     const body = await request.json();
     const validation = createPhoneNumberSchema.safeParse(body);
@@ -177,6 +184,9 @@ export async function POST(request: Request) {
 }
 
 export async function PATCH(request: Request) {
+  const auth = await requireAdmin(request, ["super_admin", "admin", "operations"]);
+  if (auth.error) return auth.error;
+
   try {
     const supabase = createServerSupabaseClient();
     const { phoneNumberId, targetUserId } = await request.json();

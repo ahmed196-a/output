@@ -6,7 +6,6 @@ import Link from "next/link";
 import { Eye, EyeOff, Mail, Lock, Loader2, CheckCircle2, AlertCircle, Sparkles, ShieldCheck, PhoneCall, Zap, HelpCircle, Star, Quote, BarChart3, TrendingUp, Calendar, Headset, ExternalLink, Globe } from "lucide-react";
 import { useLogin } from "@/hooks/use-login";
 import { useAuthStore } from "@/store/auth-store";
-import { GoogleSignInButton } from "@/components/shared/GoogleSignInButton";
 import { CallAutomateLogoIcon } from "@/components/shared/call-automate-logo";
 import { AuthLayout } from "@/components/auth/AuthLayout";
 
@@ -118,22 +117,6 @@ function LoginForm() {
           <span>Your session expired. Please sign in again.</span>
         </div>
       )}
-
-      {/* Google OAuth Button */}
-      <div className="mb-3">
-        <GoogleSignInButton label="Sign in with Google" onError={(err) => setErrorMessage(err)} />
-      </div>
-
-      {/* Divider */}
-      <div className="relative flex items-center justify-center mb-3">
-        <div className="w-full border-t" style={{ borderColor: "var(--border)" }} />
-        <span
-          className="absolute px-2 text-[8px] font-bold uppercase tracking-wider"
-          style={{ background: "var(--surface)", color: "var(--subtle-text)" }}
-        >
-          OR CONTINUE WITH EMAIL
-        </span>
-      </div>
 
       {/* Form controls */}
       <div className="space-y-2.5" onKeyDown={handleKeyDown}>

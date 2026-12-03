@@ -1,3 +1,4 @@
+import { requireAdmin } from "@/lib/jwt-auth";
 import { NextRequest, NextResponse } from "next/server";
 import { createServerSupabaseClient } from "@/lib/supabase-server";
 
@@ -9,6 +10,9 @@ import { createServerSupabaseClient } from "@/lib/supabase-server";
  * 2. callResults: all entries from public.hot_leads_callresults enriched with customer details
  */
 export async function GET(req: NextRequest) {
+  const auth = await requireAdmin(req, ["super_admin", "admin", "operations", "support"]);
+  if (auth.error) return auth.error;
+
   try {
     const supabase = createServerSupabaseClient();
 

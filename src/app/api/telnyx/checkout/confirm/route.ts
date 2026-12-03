@@ -10,6 +10,10 @@ const stripe = stripeKey ? new Stripe(stripeKey) : null;
 export async function POST(req: NextRequest) {
   try {
     const payload = await verifyRequestJwt(req);
+    if (!payload?.sub) {
+      return NextResponse.json({ message: 'Unauthorized' }, { status: 401 });
+    }
+
     const body = await req.json();
     const { sessionId } = body;
 
@@ -18,20 +22,26 @@ export async function POST(req: NextRequest) {
     }
 
     if (!stripe) {
-      return NextResponse.json({ message: 'Stripe is not configured' }, { status: 400 });
+      return NextResponse.json({ message: 'Stripe is not configured' }, { status: 500 });
     }
 
-    const session = await stripe.checkout.sessions.retrieve(sessionId);
+    let session: Stripe.Checkout.Session;
+    try {
+      session = await stripe.checkout.sessions.retrieve(sessionId);
+    } catch (err) {
+      console.error('[telnyx/checkout/confirm] Stripe retrieve failed:', err);
+      return NextResponse.json({ message: 'Invalid Stripe session' }, { status: 400 });
+    }
 
-    if (session.payment_status !== 'paid' && session.status !== 'complete') {
+    if (session.payment_status !== 'paid') {
       return NextResponse.json({ message: 'Payment not completed on Stripe' }, { status: 400 });
     }
 
     const metadata = session.metadata || {};
-    const userId = metadata.user_id || payload?.sub;
+    const userId = metadata.user_id;
     const phoneNumber = metadata.phone_number;
     const itemCost = parseFloat(metadata.cost || '2.50');
-    const customerReference = metadata.customer_reference || 'STRIPE_PORTAL';
+    const customerReference = `STRIPE:${sessionId}`;
     let regulatoryRequirements = {};
     try {
       if (metadata.regulatory_requirements) {
@@ -43,10 +53,30 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ message: 'Invalid session metadata' }, { status: 400 });
     }
 
-    // Place order via Telnyx API
-    const order = await createNumberOrder(phoneNumber, customerReference, regulatoryRequirements);
+    // Ensure session belongs to authenticated caller
+    if (userId !== payload.sub) {
+      return NextResponse.json({ message: 'Forbidden: Session does not belong to this user' }, { status: 403 });
+    }
 
     const supabase = createServerSupabaseClient();
+
+    // Prevent replay / duplicate orders for the same Stripe checkout session
+    const { data: existingOrder } = await supabase
+      .from('phone_orders')
+      .select('order_id, status, phone_number')
+      .eq('customer_reference', customerReference)
+      .maybeSingle();
+
+    if (existingOrder) {
+      return NextResponse.json({
+        success: true,
+        alreadyProcessed: true,
+        order: existingOrder,
+      });
+    }
+
+    // Place order via Telnyx API
+    const order = await createNumberOrder(phoneNumber, customerReference, regulatoryRequirements);
 
     await supabase.from('phone_orders').insert({
       user_id: userId,

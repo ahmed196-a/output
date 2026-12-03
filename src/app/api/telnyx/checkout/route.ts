@@ -8,28 +8,13 @@ import { getAppBaseUrl } from '@/utils/url-helper';
 const stripeKey = process.env.STRIPE_SECRET_KEY;
 const stripe = stripeKey ? new Stripe(stripeKey) : null;
 
-async function getFallbackUserId(): Promise<string | null> {
-  try {
-    const supabase = createServerSupabaseClient();
-    const { data: users } = await supabase.from('users').select('id').limit(1);
-    if (users && users.length > 0) {
-      return users[0].id;
-    }
-  } catch (e) {}
-  return null;
-}
-
 export async function POST(req: NextRequest) {
   try {
     const payload = await verifyRequestJwt(req);
-    let userId = payload?.sub || null;
-    if (!userId) {
-      userId = await getFallbackUserId();
-    }
-
-    if (!userId) {
+    if (!payload?.sub) {
       return NextResponse.json({ message: 'Unauthorized' }, { status: 401 });
     }
+    const userId = payload.sub;
 
     const body = await req.json();
     const { phoneNumber, cost, customerReference, regulatoryRequirements, selectedAgentId } = body;

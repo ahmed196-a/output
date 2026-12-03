@@ -1,8 +1,17 @@
 import { NextRequest, NextResponse } from "next/server";
 import nodemailer from "nodemailer";
-import { verifyRequestJwt } from "@/lib/jwt-auth";
+import { verifyRequestJwt, requireRole } from "@/lib/jwt-auth";
 import { createServerSupabaseClient } from "@/lib/supabase-server";
 import { getAppBaseUrl } from "@/utils/url-helper";
+
+function escapeHtml(str: string): string {
+  return String(str)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
 
 export async function POST(req: NextRequest) {
   const payload = await verifyRequestJwt(req);
@@ -16,7 +25,8 @@ export async function POST(req: NextRequest) {
       body = await req.json();
     } catch {}
 
-    const targetUserId = body.userId || payload.sub;
+    const canTargetOthers = requireRole(payload, ["super_admin", "finance"]);
+    const targetUserId = (canTargetOthers && body.userId) ? body.userId : payload.sub;
     const supabase = createServerSupabaseClient();
     
     // Fetch user email & details
@@ -70,7 +80,7 @@ export async function POST(req: NextRequest) {
         pass: smtpPass,
       },
       tls: {
-        rejectUnauthorized: false,
+        rejectUnauthorized: true,
       },
     });
 
@@ -79,8 +89,8 @@ export async function POST(req: NextRequest) {
 
     const invoiceRowsHtml = unpaidInvoices.map((inv) => `
       <tr style="border-bottom: 1px solid #334155;">
-        <td style="padding: 10px; font-family: monospace; color: #f8fafc; font-size: 13px;">${inv.invoice_number}</td>
-        <td style="padding: 10px; color: #cbd5e1; font-size: 13px;">${inv.plan_name}</td>
+        <td style="padding: 10px; font-family: monospace; color: #f8fafc; font-size: 13px;">${escapeHtml(inv.invoice_number || "")}</td>
+        <td style="padding: 10px; color: #cbd5e1; font-size: 13px;">${escapeHtml(inv.plan_name || "")}</td>
         <td style="padding: 10px; color: #f43f5e; font-weight: bold; font-size: 13px; text-align: right;">$${parseFloat(inv.amount).toFixed(2)}</td>
       </tr>
     `).join("");
@@ -120,7 +130,7 @@ export async function POST(req: NextRequest) {
                 <div class="badge">Unpaid Bill Warning</div>
               </div>
               
-              <h1>Hello ${user?.full_name || "Customer"},</h1>
+              <h1>Hello ${escapeHtml(user?.full_name || "Customer")},</h1>
               <p>You have <strong>${unpaidInvoices.length} outstanding invoice(s)</strong> totaling <strong style="color: #f43f5e;">$${totalAmount.toFixed(2)}</strong>. Please complete payment to avoid service suspension for your phone numbers and AI agents.</p>
               
               <div class="table-container">

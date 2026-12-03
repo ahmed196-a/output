@@ -1,23 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createServerSupabaseClient } from "@/lib/supabase-server";
 import { getRetellAgent, updateRetellAgent, updateRetellLlm, getKnowledgeBase } from "@/lib/retell-api";
-import { verifyRequestJwt } from "@/lib/jwt-auth";
+import { requireAuth } from "@/lib/jwt-auth";
+import { canAccessAgent } from "@/lib/agent-auth";
 
-async function getFallbackUserId(): Promise<string | null> {
+async function getUserKnowledgeBases(userId: string): Promise<any[]> {
   try {
-    const supabase = createServerSupabaseClient();
-    const { data: users } = await supabase.from("users").select("id").limit(1);
-    if (users && users.length > 0) return users[0].id;
-  } catch (e) {}
-  return null;
-}
-
-async function getUserKnowledgeBases(req: NextRequest): Promise<any[]> {
-  try {
-    const payload = await verifyRequestJwt(req);
-    let userId = payload?.sub || null;
-    if (!userId) userId = await getFallbackUserId();
-
     if (!userId) return [];
 
     const supabase = createServerSupabaseClient();
@@ -58,8 +46,14 @@ export async function GET(
   req: NextRequest,
   context: { params: Promise<{ agentId: string }> }
 ) {
+  const auth = await requireAuth(req);
+  if (auth.error) return auth.error;
+
   try {
     const { agentId } = await context.params;
+    if (!(await canAccessAgent(auth.payload, agentId))) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
     let retellKbIds: string[] = [];
 
     try {
@@ -77,7 +71,7 @@ export async function GET(
       retellKbIds = dbAgent?.config?.knowledge_base_ids || [];
     }
 
-    const allKbs = await getUserKnowledgeBases(req);
+    const allKbs = await getUserKnowledgeBases(auth.payload.sub);
 
     return NextResponse.json({
       knowledge_base_ids: retellKbIds,
@@ -96,8 +90,14 @@ export async function PATCH(
   req: NextRequest,
   context: { params: Promise<{ agentId: string }> }
 ) {
+  const auth = await requireAuth(req);
+  if (auth.error) return auth.error;
+
   try {
     const { agentId } = await context.params;
+    if (!(await canAccessAgent(auth.payload, agentId))) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
     const body = await req.json();
 
     let finalKbIds: string[] = [];
@@ -183,7 +183,7 @@ export async function PATCH(
         .eq("id", dbAgent.id);
     }
 
-    const freshKbs = await getUserKnowledgeBases(req);
+    const freshKbs = await getUserKnowledgeBases(auth.payload.sub);
 
     return NextResponse.json({
       success: true,

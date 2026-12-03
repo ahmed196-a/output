@@ -1,9 +1,13 @@
+import { requireAdmin } from "@/lib/jwt-auth";
 import { NextResponse } from "next/server";
 import { listKnowledgeBases, createKnowledgeBase } from "@/lib/retell-api";
 import { createKbSchema } from "@/lib/validations/retell";
 import { createServerSupabaseClient } from "@/lib/supabase-server";
 
 export async function GET(request: Request) {
+  const auth = await requireAdmin(request, ["super_admin", "admin", "operations"]);
+  if (auth.error) return auth.error;
+
   try {
     const correlationId = request.headers.get("x-correlation-id") || undefined;
     const kbs = await listKnowledgeBases({ correlationId });
@@ -17,6 +21,9 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
+  const auth = await requireAdmin(request, ["super_admin", "admin", "operations"]);
+  if (auth.error) return auth.error;
+
   try {
     const body = await request.json();
     const validation = createKbSchema.safeParse(body);

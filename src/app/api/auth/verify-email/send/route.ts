@@ -5,8 +5,24 @@ import nodemailer from "nodemailer";
 import { verifyRequestJwt } from "@/lib/jwt-auth";
 import { createServerSupabaseClient } from "@/lib/supabase-server";
 import { getAppBaseUrl } from "@/utils/url-helper";
+import { rateLimit } from "@/lib/rate-limit";
+
+function escapeHtml(str: string): string {
+  return String(str)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
 
 export async function POST(req: NextRequest) {
+  const ip = req.headers.get("x-forwarded-for")?.split(",")[0].trim() || req.headers.get("x-real-ip") || "127.0.0.1";
+  const limitResult = await rateLimit(ip, 5, 60000);
+  if (!limitResult.success) {
+    return NextResponse.json({ error: "Too many verification email requests. Please wait a minute." }, { status: 429 });
+  }
+
   const payload = await verifyRequestJwt(req);
   if (!payload) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -182,7 +198,7 @@ export async function POST(req: NextRequest) {
                 <div class="badge">Security Verification</div>
               </div>
               
-              <h1>Hello ${user.full_name || "Customer"},</h1>
+              <h1>Hello ${escapeHtml(user.full_name || "Customer")},</h1>
               <p>Thank you for using CallAutomate. To secure your account and verify your email address, please click the button below:</p>
               
               <a href="${verificationLink}" class="cta-button">Verify Email Address</a>

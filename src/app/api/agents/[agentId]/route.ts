@@ -1,3 +1,5 @@
+import { requireAuth } from "@/lib/jwt-auth";
+import { canAccessAgent } from "@/lib/agent-auth";
 import { NextRequest, NextResponse } from "next/server";
 import { getRetellAgent, updateRetellAgent, deleteRetellAgent } from "@/lib/retell-api";
 
@@ -7,6 +9,13 @@ export async function GET(
   req: NextRequest,
   context: { params: Promise<{ agentId: string }> }
 ) {
+  const auth = await requireAuth(req);
+  if (auth.error) return auth.error;
+  const { agentId: _authAgentId } = await context.params;
+  if (!(await canAccessAgent(auth.payload, _authAgentId))) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
+
   try {
     const { agentId } = await context.params;
     const live = await getRetellAgent(agentId, { skipCache: true });
@@ -40,6 +49,13 @@ export async function PATCH(
   req: NextRequest,
   context: { params: Promise<{ agentId: string }> }
 ) {
+  const auth = await requireAuth(req);
+  if (auth.error) return auth.error;
+  const { agentId: _authAgentId } = await context.params;
+  if (!(await canAccessAgent(auth.payload, _authAgentId))) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
+
   try {
     const { agentId } = await context.params;
     const body = await req.json();
@@ -73,6 +89,13 @@ export async function DELETE(
   req: NextRequest,
   context: { params: Promise<{ agentId: string }> }
 ) {
+  const auth = await requireAuth(req);
+  if (auth.error) return auth.error;
+  const { agentId: _authAgentId } = await context.params;
+  if (!(await canAccessAgent(auth.payload, _authAgentId))) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
+
   try {
     const { agentId } = await context.params;
     await deleteRetellAgent(agentId);

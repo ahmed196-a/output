@@ -1,3 +1,4 @@
+import { requireAdmin } from "@/lib/jwt-auth";
 import { NextResponse } from "next/server";
 import { publishRetellAgent } from "@/lib/retell-api";
 import { publishAgentSchema } from "@/lib/validations/retell";
@@ -6,6 +7,9 @@ export async function POST(
   request: Request,
   { params }: { params: Promise<{ agentId: string }> }
 ) {
+  const auth = await requireAdmin(request, ["super_admin", "admin", "operations"]);
+  if (auth.error) return auth.error;
+
   try {
     const { agentId } = await params;
     const validation = publishAgentSchema.safeParse({ agent_id: agentId });
