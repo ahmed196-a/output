@@ -8,12 +8,10 @@ CREATE TABLE IF NOT EXISTS public.hot_leads (
 );
 
 -- Enable Row Level Security (RLS)
+-- Public lead creation is routed exclusively through /api/hot-leads using the server service role key.
 ALTER TABLE public.hot_leads ENABLE ROW LEVEL SECURITY;
 
--- Allow inserts from anon and authenticated users
-CREATE POLICY "Allow public insert to hot_leads" ON public.hot_leads
-    FOR INSERT WITH CHECK (true);
-
--- Allow service role full access
+DROP POLICY IF EXISTS "Allow public insert to hot_leads" ON public.hot_leads;
+DROP POLICY IF EXISTS "Allow service role full access on hot_leads" ON public.hot_leads;
 CREATE POLICY "Allow service role full access on hot_leads" ON public.hot_leads
-    FOR ALL USING (true);
+    FOR ALL TO service_role USING (true) WITH CHECK (true);

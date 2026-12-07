@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createRetellAgent, createRetellLlm, getRetellAgent, listRetellAgents, listRetellPhoneNumbers } from '@/lib/retell-api';
 import { verifyRequestJwt } from '@/lib/jwt-auth';
 import { createServerSupabaseClient } from '@/lib/supabase-server';
+import { isValidUuid, isValidRetellAgentId } from '@/lib/validators';
 
 export async function GET(req: NextRequest) {
   try {
@@ -124,22 +125,31 @@ export async function GET(req: NextRequest) {
       console.warn('[User agent access query warn]', e);
     }
 
-    let dbAgents: any[] = [];
-    if (assignedAgentIds.length > 0) {
-      const { data } = await supabase
-        .from('agents')
-        .select('*')
-        .or(`created_by.eq.${userId},id.in.(${assignedAgentIds.join(',')}),retell_agent_id.in.(${assignedAgentIds.join(',')})`)
-        .order('created_at', { ascending: false });
-      dbAgents = data || [];
-    } else {
-      const { data } = await supabase
-        .from('agents')
-        .select('*')
-        .eq('created_by', userId)
-        .order('created_at', { ascending: false });
-      dbAgents = data || [];
+    const agentRowMap = new Map<string, any>();
+    const { data: ownAgents } = await supabase
+      .from('agents')
+      .select('*')
+      .eq('created_by', userId)
+      .order('created_at', { ascending: false });
+    for (const row of ownAgents || []) {
+      agentRowMap.set(row.id, row);
     }
+
+    const assignedUuids = assignedAgentIds.filter((id) => isValidUuid(id));
+    const assignedRetellIds = assignedAgentIds.filter((id) => isValidRetellAgentId(id));
+
+    if (assignedUuids.length > 0) {
+      const { data } = await supabase.from('agents').select('*').in('id', assignedUuids);
+      for (const row of data || []) agentRowMap.set(row.id, row);
+    }
+    if (assignedRetellIds.length > 0) {
+      const { data } = await supabase.from('agents').select('*').in('retell_agent_id', assignedRetellIds);
+      for (const row of data || []) agentRowMap.set(row.id, row);
+    }
+
+    const dbAgents = Array.from(agentRowMap.values()).sort(
+      (a, b) => new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime()
+    );
 
     if (dbAgents.length === 0) {
       return NextResponse.json([]);

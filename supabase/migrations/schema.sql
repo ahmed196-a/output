@@ -792,8 +792,8 @@ BEGIN
   DROP POLICY IF EXISTS "users_select_own_profile" ON public.users;
   CREATE POLICY "users_select_own_profile" ON public.users FOR SELECT TO authenticated USING (id = auth.uid());
 
+  -- Profile updates are mediated exclusively by server API routes using service_role
   DROP POLICY IF EXISTS "users_update_own_profile" ON public.users;
-  CREATE POLICY "users_update_own_profile" ON public.users FOR UPDATE TO authenticated USING (id = auth.uid()) WITH CHECK (id = auth.uid());
 
   DROP POLICY IF EXISTS "anyone_select_active_plans" ON public.plans;
   CREATE POLICY "anyone_select_active_plans" ON public.plans FOR SELECT USING (is_active = true);
@@ -849,21 +849,15 @@ BEGIN
   DROP POLICY IF EXISTS "users_manage_own_phone_numbers" ON public.phone_numbers;
   CREATE POLICY "users_manage_own_phone_numbers" ON public.phone_numbers FOR ALL TO authenticated USING (user_id = auth.uid()) WITH CHECK (user_id = auth.uid());
 
-  -- Hot Leads Policies
+  -- Hot Leads Policies (service_role only; public submission routed via /api/hot-leads)
   DROP POLICY IF EXISTS "Allow public insert to hot_leads" ON public.hot_leads;
-  CREATE POLICY "Allow public insert to hot_leads" ON public.hot_leads FOR INSERT WITH CHECK (true);
-
   DROP POLICY IF EXISTS "Allow service role full access on hot_leads" ON public.hot_leads;
-  CREATE POLICY "Allow service role full access on hot_leads" ON public.hot_leads FOR ALL USING (true);
+  CREATE POLICY "Allow service role full access on hot_leads" ON public.hot_leads FOR ALL TO service_role USING (true) WITH CHECK (true);
 
   DROP POLICY IF EXISTS "Allow public insert to hot_leads_callresults" ON public.hot_leads_callresults;
-  CREATE POLICY "Allow public insert to hot_leads_callresults" ON public.hot_leads_callresults FOR INSERT WITH CHECK (true);
-
   DROP POLICY IF EXISTS "Allow service role full access on hot_leads_callresults" ON public.hot_leads_callresults;
-  CREATE POLICY "Allow service role full access on hot_leads_callresults" ON public.hot_leads_callresults FOR ALL USING (true);
-
   DROP POLICY IF EXISTS "Allow authenticated read on hot_leads_callresults" ON public.hot_leads_callresults;
-  CREATE POLICY "Allow authenticated read on hot_leads_callresults" ON public.hot_leads_callresults FOR SELECT USING (true);
+  CREATE POLICY "Allow service role full access on hot_leads_callresults" ON public.hot_leads_callresults FOR ALL TO service_role USING (true) WITH CHECK (true);
 
   -- Platform Admin Policies
   DROP POLICY IF EXISTS "admin_all_users" ON public.users;

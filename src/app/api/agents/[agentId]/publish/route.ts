@@ -1,3 +1,4 @@
+import { findAgentByIdentifier, isValidUuid } from "@/lib/validators";
 import { requireAuth } from "@/lib/jwt-auth";
 import { canAccessAgent } from "@/lib/agent-auth";
 import { NextRequest, NextResponse } from "next/server";
@@ -30,11 +31,7 @@ export async function POST(
 
     const supabase = createServerSupabaseClient();
     try {
-      const { data: dbAgent } = await supabase
-        .from("agents")
-        .select("*")
-        .or(`id.eq.${agentId},retell_agent_id.eq.${agentId}`)
-        .single();
+      const dbAgent = await findAgentByIdentifier(supabase, agentId, "*");
 
       if (dbAgent) {
         retellAgentId = dbAgent.retell_agent_id || dbAgent.id;
@@ -75,7 +72,7 @@ export async function POST(
           is_active: true,
           updated_at: new Date().toISOString(),
         })
-        .or(`id.eq.${agentId},retell_agent_id.eq.${retellAgentId}`);
+        .eq(isValidUuid(agentId) ? "id" : "retell_agent_id", isValidUuid(agentId) ? agentId : retellAgentId);
     } catch (e) {
       console.warn("[Publish Agent DB update warning]", e);
     }

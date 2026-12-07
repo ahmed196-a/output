@@ -1,85 +1,69 @@
 import { NextResponse } from "next/server";
 import { createServerSupabaseClient } from "@/lib/supabase-server";
 import { rateLimit } from "@/lib/rate-limit";
+import { getClientIp } from "@/lib/request-ip";
+import { z } from "zod";
+
+const hotLeadSchema = z.object({
+  name: z.string().trim().min(1, "Name is required.").max(100, "Name is too long."),
+  number: z
+    .string()
+    .trim()
+    .min(6, "Valid phone number is required.")
+    .max(24, "Phone number is too long.")
+    .regex(/^[+0-9()\-\s]+$/, "Invalid phone number format."),
+  industry: z.string().trim().max(80, "Industry is too long.").optional(),
+});
 
 export async function POST(request: Request) {
-  const ip = request.headers.get("x-forwarded-for")?.split(",")[0].trim() || request.headers.get("x-real-ip") || "127.0.0.1";
-  const limitResult = await rateLimit(ip, 5, 60000);
+  const ip = getClientIp(request);
+  const limitResult = await rateLimit(`hot-leads:${ip}`, 5, 60000);
   if (!limitResult.success) {
-    return NextResponse.json({ error: "Too many requests. Please try again later." }, { status: 429 });
+    return NextResponse.json(
+      { error: "Too many requests. Please try again later." },
+      { status: 429 }
+    );
   }
 
   try {
-    const body = await request.json();
-    const { name, number, industry } = body;
-
-    if (!name || typeof name !== "string" || !name.trim()) {
+    const body = await request.json().catch(() => ({}));
+    const validation = hotLeadSchema.safeParse(body);
+    if (!validation.success) {
       return NextResponse.json(
-        { error: "Name is a required field." },
-        { status: 400 }
-      );
-    }
-
-    if (!number || typeof number !== "string" || !number.trim()) {
-      return NextResponse.json(
-        { error: "Phone number is a required field." },
+        { error: validation.error.errors[0]?.message || "Invalid request body." },
         { status: 400 }
       );
     }
 
     const leadData = {
-      name: name.trim(),
-      number: number.trim(),
-      industry: industry && typeof industry === "string" ? industry.trim() : "General",
+      name: validation.data.name,
+      number: validation.data.number,
+      industry: validation.data.industry || "General",
     };
 
-    try {
-      const supabase = createServerSupabaseClient();
-      const { data, error } = await supabase
-        .from("hot_leads")
-        .insert([leadData])
-        .select();
+    const supabase = createServerSupabaseClient();
+    const { data, error } = await supabase
+      .from("hot_leads")
+      .insert([leadData])
+      .select("id")
+      .single();
 
-      if (error) {
-        console.error("Error inserting into hot_leads table in Supabase:", error);
-        return NextResponse.json(
-          { error: error.message || "Failed to save lead to database." },
-          { status: 500 }
-        );
-      }
-
-      const insertedLead = data && data.length > 0 ? data[0] : null;
-      const leadId = insertedLead?.id || null;
-
+    if (error) {
+      console.error("[POST /api/hot-leads] Supabase insert error:", error.code);
       return NextResponse.json(
-        {
-          success: true,
-          message: "Lead saved successfully.",
-          id: leadId,
-          customer_id: leadId,
-          data: insertedLead,
-        },
-        { status: 201 }
-      );
-    } catch (dbError: any) {
-      console.warn("Supabase connection warning:", dbError?.message);
-      // Return success with warning if env vars missing during development
-      const fallbackId = `lead_${Date.now()}`;
-      return NextResponse.json(
-        {
-          success: true,
-          message: "Lead captured (DB connection notice).",
-          id: fallbackId,
-          customer_id: fallbackId,
-          lead: leadData,
-        },
-        { status: 200 }
+        { error: "Unable to submit your request right now." },
+        { status: 500 }
       );
     }
-  } catch (error: any) {
-    console.error("Hot lead API route error:", error);
+
     return NextResponse.json(
-      { error: error.message || "Failed to process request" },
+      { success: true, id: data?.id },
+      { status: 201 }
+    );
+  } catch (err) {
+    console.error("[POST /api/hot-leads] Unexpected error:", err);
+    return NextResponse.json(
+      { error: "Unable to submit your request right now." },
       { status: 500 }
     );
   }

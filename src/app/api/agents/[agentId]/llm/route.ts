@@ -1,3 +1,4 @@
+import { findAgentByIdentifier } from "@/lib/validators";
 import { requireAuth } from "@/lib/jwt-auth";
 import { canAccessAgent } from "@/lib/agent-auth";
 import { NextRequest, NextResponse } from "next/server";
@@ -22,11 +23,7 @@ export async function PATCH(
 
     const supabase = createServerSupabaseClient();
 
-    const { data: dbAgent } = await supabase
-      .from("agents")
-      .select("*")
-      .or(`id.eq.${agentId},retell_agent_id.eq.${agentId}`)
-      .single();
+    const dbAgent = await findAgentByIdentifier(supabase, agentId, "*");
 
     const retellAgentId = dbAgent?.retell_agent_id || agentId;
 

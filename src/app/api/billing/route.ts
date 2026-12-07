@@ -1,5 +1,15 @@
 // src/app/api/billing/route.ts
+import crypto from "crypto";
 import { NextRequest, NextResponse } from "next/server";
+
+function safeBearerMatch(authHeader: string | null, expectedSecret: string): boolean {
+  if (!authHeader || !expectedSecret) return false;
+  const expected = `Bearer ${expectedSecret}`;
+  const a = Buffer.from(authHeader, "utf8");
+  const b = Buffer.from(expected, "utf8");
+  if (a.length !== b.length) return false;
+  return crypto.timingSafeEqual(a, b);
+}
 
 export async function POST(req: NextRequest) {
   const authHeader = req.headers.get("authorization");
@@ -10,20 +20,17 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Server misconfiguration" }, { status: 500 });
   }
 
-  if (authHeader !== `Bearer ${webhookSecret}`) {
+  if (!safeBearerMatch(authHeader, webhookSecret)) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
   try {
-    const body = await req.json();
-    console.log("[api/billing Webhook] Authenticated webhook request received.");
-
+    await req.json();
     return NextResponse.json({
       success: true,
       message: "Webhook received successfully",
     });
-  } catch (err: any) {
-    console.error("[api/billing Webhook] Error processing webhook:", err);
-    return NextResponse.json({ error: err?.message || "Internal server error" }, { status: 500 });
+  } catch {
+    return NextResponse.json({ error: "Invalid request payload" }, { status: 400 });
   }
 }

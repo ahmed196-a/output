@@ -1,3 +1,4 @@
+import { findAgentByIdentifier } from "@/lib/validators";
 import { requireAuth } from "@/lib/jwt-auth";
 import { canAccessAgent } from "@/lib/agent-auth";
 import { NextRequest, NextResponse } from "next/server";
@@ -61,11 +62,7 @@ export async function POST(
 
     try {
       const supabase = createServerSupabaseClient();
-      const { data: dbAgent } = await supabase
-        .from("agents")
-        .select("*")
-        .or(`id.eq.${agentId},retell_agent_id.eq.${agentId}`)
-        .single();
+      const dbAgent = await findAgentByIdentifier(supabase, agentId, "*");
       if (dbAgent) {
         retellAgentId = dbAgent.retell_agent_id || dbAgent.id;
         systemPrompt = dbAgent.general_prompt || dbAgent.prompt || systemPrompt;

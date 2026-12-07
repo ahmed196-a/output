@@ -112,3 +112,14 @@ CREATE TABLE IF NOT EXISTS public.retell_audit_logs (
 
 CREATE INDEX IF NOT EXISTS idx_retell_audit_user ON public.retell_audit_logs(user_id);
 CREATE INDEX IF NOT EXISTS idx_retell_audit_action ON public.retell_audit_logs(action);
+
+-- Enable Row Level Security (RLS) on all 8 Retell expansion tables (service_role only)
+ALTER TABLE public.retell_phone_numbers ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.retell_llms ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.retell_knowledge_bases ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.retell_voice_cache ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.retell_batch_calls ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.retell_tests ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.retell_call_analysis ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.retell_audit_logs ENABLE ROW LEVEL SECURITY;
+

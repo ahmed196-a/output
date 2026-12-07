@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { supabase, cdrsSupabase } from "@/lib/supabase";
 import { CallLog } from "@/types/call-log";
 import { Recording } from "@/types/recording";
 import { TrendPoint, AgentPerformancePoint, DashboardKpi } from "@/types/dashboard";

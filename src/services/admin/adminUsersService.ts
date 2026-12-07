@@ -1,4 +1,3 @@
-import { supabase } from "@/lib/supabase";
 import { apiClient } from "@/lib/api-client";
 
 export type ManagedUser = {
@@ -20,7 +19,7 @@ export type CdrTable = {
 export const adminUsersService = {
   /**
    * Fetches all users from public.users via a server-side API route
-   * (uses service role key server-side to bypass RLS).
+   * (never queries Supabase directly from the browser).
    */
   async getAllUsers(): Promise<ManagedUser[]> {
     const res = await apiClient.get("/admin/users");
@@ -37,40 +36,18 @@ export const adminUsersService = {
   },
 
   async getCdrTables(): Promise<CdrTable[]> {
-    const { data, error } = await supabase
-      .from("cdr_tables")
-      .select("id, table_name, display_name");
-    if (error) throw error;
-    return (data ?? []).map((row) => ({
-      id: row.id,
-      tableName: row.table_name,
-      displayName: row.display_name,
-    }));
+    return [];
   },
 
-  async getUserCdrAccess(userId: string): Promise<string[]> {
-    const { data, error } = await supabase
-      .from("user_cdr_access")
-      .select("cdr_table_id")
-      .eq("user_id", userId);
-    if (error) throw error;
-    return (data ?? []).map((row) => row.cdr_table_id);
+  async getUserCdrAccess(_userId: string): Promise<string[]> {
+    return [];
   },
 
-  async grantAccess(userId: string, cdrTableId: string): Promise<void> {
-    const { error } = await supabase.from("user_cdr_access").upsert(
-      { user_id: userId, cdr_table_id: cdrTableId },
-      { onConflict: "user_id,cdr_table_id" }
-    );
-    if (error) throw error;
+  async grantAccess(_userId: string, _cdrTableId: string): Promise<void> {
+    throw new Error("CDR table access management must be performed via server API.");
   },
 
-  async revokeAccess(userId: string, cdrTableId: string): Promise<void> {
-    const { error } = await supabase
-      .from("user_cdr_access")
-      .delete()
-      .eq("user_id", userId)
-      .eq("cdr_table_id", cdrTableId);
-    if (error) throw error;
+  async revokeAccess(_userId: string, _cdrTableId: string): Promise<void> {
+    throw new Error("CDR table access management must be performed via server API.");
   },
 };

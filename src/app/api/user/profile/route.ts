@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
 import { createServerSupabaseClient } from "@/lib/supabase-server";
 import { verifyRequestJwt } from "@/lib/jwt-auth";
+import { revokeUserSessions } from "@/lib/admin-audit";
 import { z } from "zod";
 
 const profileUpdateSchema = z.object({
@@ -118,6 +119,11 @@ export async function PATCH(req: NextRequest) {
 
     if (updateError) {
       return NextResponse.json({ error: "Failed to update profile." }, { status: 500 });
+    }
+
+    // H-5: Revoke existing sessions if password was changed
+    if (newPassword) {
+      await revokeUserSessions(user.id);
     }
 
     return NextResponse.json({ success: true });

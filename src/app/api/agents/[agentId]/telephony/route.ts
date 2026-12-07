@@ -1,3 +1,4 @@
+import { findAgentByIdentifier } from "@/lib/validators";
 import { NextRequest, NextResponse } from "next/server";
 import { listRetellPhoneNumbers, updateRetellPhoneNumber } from "@/lib/retell-api";
 import { requireAuth } from "@/lib/jwt-auth";
@@ -175,11 +176,7 @@ export async function PATCH(
     if (action !== "detach") {
       try {
         const supabase = createServerSupabaseClient();
-        const { data: dbAgent } = await supabase
-          .from("agents")
-          .select("retell_agent_id")
-          .or(`id.eq.${agentId},retell_agent_id.eq.${agentId}`)
-          .maybeSingle();
+        const dbAgent = await findAgentByIdentifier(supabase, agentId, "retell_agent_id");
 
         targetRetellAgentId = dbAgent?.retell_agent_id || agentId;
       } catch (e) {

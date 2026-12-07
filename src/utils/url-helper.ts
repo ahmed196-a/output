@@ -6,13 +6,25 @@ const ALLOWED_PRODUCTION_HOSTS = new Set([
   "app.callautomate.ai",
 ]);
 
+function getExactVercelHost(): string | null {
+  const raw = process.env.VERCEL_URL?.trim();
+  if (!raw) return null;
+  try {
+    const parsed = new URL(raw.startsWith("http") ? raw : `https://${raw}`);
+    return parsed.hostname.toLowerCase();
+  } catch {
+    return null;
+  }
+}
+
 function isAllowedOrigin(rawUrl: string): boolean {
   try {
     const parsed = new URL(rawUrl);
     if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return false;
     const host = parsed.hostname.toLowerCase();
     if (ALLOWED_PRODUCTION_HOSTS.has(host)) return true;
-    if (host.endsWith(".callautomate.ai") || host.endsWith(".vercel.app")) return true;
+    const exactVercel = getExactVercelHost();
+    if (exactVercel && host === exactVercel) return true;
     return false;
   } catch {
     return false;
@@ -20,8 +32,8 @@ function isAllowedOrigin(rawUrl: string): boolean {
 }
 
 /**
- * Returns a trusted base application URL without blindly reflecting arbitrary
- * Host/Origin request headers (prevents password/verification link poisoning).
+ * Returns a trusted base application URL without reflecting arbitrary Host/Origin
+ * headers or wildcard `*.vercel.app` origins (L-3).
  */
 export function getAppBaseUrl(req?: NextRequest): string {
   // 1. Explicit production NEXT_PUBLIC_APP_URL environment variable (if not localhost)
@@ -29,7 +41,7 @@ export function getAppBaseUrl(req?: NextRequest): string {
     return process.env.NEXT_PUBLIC_APP_URL.replace(/\/$/, "");
   }
 
-  // 2. Vercel system environment variable (platform-provided, trusted)
+  // 2. Exact Vercel system environment variable (platform-provided, trusted)
   if (process.env.VERCEL_URL) {
     const vercelUrl = process.env.VERCEL_URL.startsWith("http")
       ? process.env.VERCEL_URL
@@ -39,7 +51,7 @@ export function getAppBaseUrl(req?: NextRequest): string {
     }
   }
 
-  // 3. Only accept incoming request origin/host if it matches the trusted domain allowlist
+  // 3. Only accept incoming request origin/host if it matches the exact domain allowlist
   if (req) {
     const origin = req.headers.get("origin");
     if (origin && isAllowedOrigin(origin)) {

@@ -1,3 +1,4 @@
+import { findAgentByIdentifier } from "@/lib/validators";
 import { NextRequest, NextResponse } from "next/server";
 import { createServerSupabaseClient } from "@/lib/supabase-server";
 import { getRetellAgent, updateRetellAgent, updateRetellLlm, getKnowledgeBase } from "@/lib/retell-api";
@@ -63,11 +64,7 @@ export async function GET(
       }
     } catch {
       const supabase = createServerSupabaseClient();
-      const { data: dbAgent } = await supabase
-        .from("agents")
-        .select("*")
-        .or(`id.eq.${agentId},retell_agent_id.eq.${agentId}`)
-        .single();
+      const dbAgent = await findAgentByIdentifier(supabase, agentId, "*");
       retellKbIds = dbAgent?.config?.knowledge_base_ids || [];
     }
 
@@ -131,11 +128,7 @@ export async function PATCH(
     }
 
     const supabase = createServerSupabaseClient();
-    const { data: dbAgent } = await supabase
-      .from("agents")
-      .select("*")
-      .or(`id.eq.${agentId},retell_agent_id.eq.${agentId}`)
-      .single();
+    const dbAgent = await findAgentByIdentifier(supabase, agentId, "*");
 
     const retellId = dbAgent?.retell_agent_id || agentId;
 

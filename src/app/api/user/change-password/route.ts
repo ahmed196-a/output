@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
 import { createServerSupabaseClient } from "@/lib/supabase-server";
 import { verifyRequestJwt } from "@/lib/jwt-auth";
+import { revokeUserSessions } from "@/lib/admin-audit";
 
 export async function POST(req: NextRequest) {
   const payload = await verifyRequestJwt(req);
@@ -49,6 +50,9 @@ export async function POST(req: NextRequest) {
   if (updateError) {
     return NextResponse.json({ error: "Failed to update password." }, { status: 500 });
   }
+
+  // H-5: Revoke all existing sessions upon password change
+  await revokeUserSessions(user.id);
 
   return NextResponse.json({ success: true });
 }

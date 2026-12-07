@@ -2,6 +2,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import nodemailer from "nodemailer";
 import { rateLimit } from "@/lib/rate-limit";
+import { getClientIp } from "@/lib/request-ip";
 
 function escapeHtml(str: string): string {
   return String(str)
@@ -13,8 +14,8 @@ function escapeHtml(str: string): string {
 }
 
 export async function POST(req: NextRequest) {
-  const ip = req.headers.get("x-forwarded-for")?.split(",")[0].trim() || req.headers.get("x-real-ip") || "127.0.0.1";
-  const limitResult = await rateLimit(ip, 5, 60000);
+  const ip = getClientIp(req);
+  const limitResult = await rateLimit(`contact:${ip}`, 5, 60000);
   if (!limitResult.success) {
     return NextResponse.json({ error: "Too many contact requests. Please try again later." }, { status: 429 });
   }
@@ -22,9 +23,19 @@ export async function POST(req: NextRequest) {
   try {
     const { name, email, phone, company, message } = await req.json();
 
-    if (!name || !email || !message) {
+    if (
+      !name ||
+      !email ||
+      !message ||
+      typeof name !== "string" ||
+      typeof email !== "string" ||
+      typeof message !== "string" ||
+      name.length > 100 ||
+      email.length > 255 ||
+      message.length > 4000
+    ) {
       return NextResponse.json(
-        { error: "Name, email, and message are required fields." },
+        { error: "Valid name, email, and message are required." },
         { status: 400 }
       );
     }
@@ -33,13 +44,6 @@ export async function POST(req: NextRequest) {
     const smtpPort = Number(process.env.SMTP_PORT || "587");
     const smtpUser = process.env.SMTP_USER || "support@callautomate.ai";
     const smtpPass = process.env.SMTP_PASS;
-
-    // Log contact request payload to console for audit trailing
-    console.log(`[contact-form] Received inquiry from ${name} (${email}):`, {
-      phone: phone || "N/A",
-      company: company || "N/A",
-      message,
-    });
 
     if (smtpHost && smtpPass) {
       const transporter = nodemailer.createTransport({

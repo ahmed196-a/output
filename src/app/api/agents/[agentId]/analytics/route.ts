@@ -1,3 +1,4 @@
+import { findAgentByIdentifier, isValidUuid } from "@/lib/validators";
 import { requireAuth } from "@/lib/jwt-auth";
 import { canAccessAgent } from "@/lib/agent-auth";
 import { NextRequest, NextResponse } from "next/server";
@@ -48,11 +49,7 @@ export async function GET(
 
     const supabase = createServerSupabaseClient();
     try {
-      const { data: dbAgent } = await supabase
-        .from("agents")
-        .select("id, retell_agent_id")
-        .or(`id.eq.${agentId},retell_agent_id.eq.${agentId}`)
-        .single();
+      const dbAgent = await findAgentByIdentifier(supabase, agentId, "id, retell_agent_id");
       if (dbAgent) {
         dbUuid = dbAgent.id;
         retellAgentId = dbAgent.retell_agent_id || dbUuid;
@@ -72,11 +69,22 @@ export async function GET(
     // Also fetch from DB if available
     let dbCallsList: any[] = [];
     try {
-      const { data } = await supabase
+      const callMap = new Map<string, any>();
+      const { data: byRetell } = await supabase
         .from("call_logs")
         .select("*")
-        .or(`agent_id.eq.${dbUuid},retell_agent_id.eq.${retellAgentId}`)
+        .eq("retell_agent_id", retellAgentId)
         .order("start_timestamp", { ascending: false });
+      for (const r of byRetell || []) callMap.set(r.id || r.retell_call_id, r);
+      if (isValidUuid(dbUuid)) {
+        const { data: byUuid } = await supabase
+          .from("call_logs")
+          .select("*")
+          .eq("agent_id", dbUuid)
+          .order("start_timestamp", { ascending: false });
+        for (const r of byUuid || []) callMap.set(r.id || r.retell_call_id, r);
+      }
+      const data = Array.from(callMap.values());
       dbCallsList = data || [];
     } catch (e) {
       console.warn("[Analytics DB call_logs warning]", e);

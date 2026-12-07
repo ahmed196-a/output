@@ -1,18 +1,8 @@
 // src/app/api/auth/logout/route.ts
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
+import { verifyRequestJwt } from "@/lib/jwt-auth";
+import { revokeUserSessions } from "@/lib/admin-audit";
 
-/**
- * POST /api/auth/logout
- *
- * Clears the HttpOnly "token" cookie that was set by /api/auth/login.
- * Client-side logout (clearAuthSession) already clears localStorage and
- * the "voiceos_auth_token" presence cookie, but it cannot touch the
- * HttpOnly cookie — only the server can do that.
- *
- * Without this, a logged-out user still carries the "token" cookie,
- * which makes /api/checkout think they are logged in and sends them
- * to /dashboard instead of /auth/register after a guest purchase.
- */
 function clearAuthCookies(response: NextResponse): NextResponse {
   const configuredName = process.env.NEXT_PUBLIC_AUTH_COOKIE_NAME || "voiceos_auth_token";
   const cookieNames = ["token", configuredName, "voiceos_auth_token", "access_token"];
@@ -30,12 +20,25 @@ function clearAuthCookies(response: NextResponse): NextResponse {
   return response;
 }
 
-export async function POST() {
+async function handleLogout(req: NextRequest): Promise<NextResponse> {
+  // Revoke server-side session token_version so stolen JWTs become invalid immediately
+  try {
+    const payload = await verifyRequestJwt(req);
+    if (payload?.sub) {
+      await revokeUserSessions(payload.sub);
+    }
+  } catch {
+    // Still clear cookies even if token was already expired/invalid
+  }
+
   const response = NextResponse.json({ success: true });
   return clearAuthCookies(response);
 }
 
-export async function GET() {
-  const response = NextResponse.json({ success: true });
-  return clearAuthCookies(response);
+export async function POST(req: NextRequest) {
+  return handleLogout(req);
+}
+
+export async function GET(req: NextRequest) {
+  return handleLogout(req);
 }

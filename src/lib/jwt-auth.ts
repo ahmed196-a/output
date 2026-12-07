@@ -1,13 +1,9 @@
 import { jwtVerify } from "jose";
 import { NextRequest, NextResponse } from "next/server";
+import { createServerSupabaseClient } from "@/lib/supabase-server";
+import { JWT_SECRET } from "@/lib/jwt-secret";
 
-const rawSecret = process.env.AUTH_JWT_SECRET;
-if (!rawSecret || rawSecret.length < 32) {
-  throw new Error(
-    "CRITICAL: AUTH_JWT_SECRET environment variable must be set and at least 32 characters long."
-  );
-}
-export const JWT_SECRET = new TextEncoder().encode(rawSecret);
+export { JWT_SECRET };
 
 export const ADMIN_ROLES = [
   "super_admin",
@@ -36,8 +32,15 @@ export type JwtPayload = {
   email: string;
   role: string;
   tenantId: string | null;
+  tv?: number;
 };
 
+/**
+ * Verifies the JWT signature/expiry AND validates live account state in `public.users`
+ * (`is_active === true`, `token_version === payload.tv`, and returns authoritative live `role`).
+ *
+ * This guarantees instant session revocation on logout, password reset, demotion, or account disable.
+ */
 export async function verifyRequestJwt(
   req: NextRequest | Request
 ): Promise<JwtPayload | null> {
@@ -62,7 +65,6 @@ export async function verifyRequestJwt(
       }
     }
   } else {
-    // Parse raw Cookie header for standard Request objects
     const cookieHeader = req.headers.get("cookie") ?? "";
     if (cookieHeader) {
       const parsed = new Map<string, string>();
@@ -83,13 +85,39 @@ export async function verifyRequestJwt(
     }
   }
 
-  // Try each candidate token until one successfully verifies
   for (const token of candidates) {
     try {
       const { payload } = await jwtVerify(token, JWT_SECRET);
-      if (payload && typeof payload.sub === "string") {
-        return payload as unknown as JwtPayload;
+      if (!payload || typeof payload.sub !== "string") continue;
+
+      const parsed = payload as unknown as JwtPayload;
+
+      // Validate live user status & token_version in Supabase (immediate session revocation)
+      const supabase = createServerSupabaseClient();
+      const { data: user, error } = await supabase
+        .from("users")
+        .select("id, email, role, tenant_id, is_active, token_version")
+        .eq("id", parsed.sub)
+        .maybeSingle();
+
+      if (error || !user || !user.is_active) {
+        return null;
       }
+
+      const dbTokenVersion = Number(user.token_version ?? 1);
+      // Require `tv` to match current `token_version` (tokens issued before tv rollout must match default 1)
+      const tokenVersion = typeof parsed.tv === "number" ? parsed.tv : 1;
+      if (tokenVersion !== dbTokenVersion) {
+        return null;
+      }
+
+      return {
+        sub: user.id,
+        email: user.email,
+        role: user.role, // Always use authoritative DB role so demotions take effect immediately
+        tenantId: user.tenant_id ?? null,
+        tv: dbTokenVersion,
+      };
     } catch {
       // Candidate token failed verification, try next candidate
     }

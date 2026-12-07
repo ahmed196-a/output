@@ -1,4 +1,5 @@
 import { requireAdmin } from "@/lib/jwt-auth";
+import { isValidUuid, isValidPhoneNumber } from "@/lib/validators";
 import { NextResponse } from "next/server";
 import { createServerSupabaseClient } from "@/lib/supabase-server";
 import { listRetellPhoneNumbers, createRetellPhoneNumber } from "@/lib/retell-api";
@@ -191,18 +192,28 @@ export async function PATCH(request: Request) {
     const supabase = createServerSupabaseClient();
     const { phoneNumberId, targetUserId } = await request.json();
 
-    if (!phoneNumberId) {
-      return NextResponse.json({ error: "Missing phoneNumberId" }, { status: 400 });
+    if (!phoneNumberId || typeof phoneNumberId !== "string" || (!isValidUuid(phoneNumberId) && !isValidPhoneNumber(phoneNumberId))) {
+      return NextResponse.json({ error: "Invalid phoneNumberId" }, { status: 400 });
     }
 
     const finalUserId = (!targetUserId || targetUserId === "unassigned" || targetUserId === "callautomate") ? null : targetUserId;
+    if (finalUserId && !isValidUuid(finalUserId)) {
+      return NextResponse.json({ error: "Invalid targetUserId" }, { status: 400 });
+    }
 
+    const cleanId = phoneNumberId.trim();
     // Check if phone_numbers record exists by id or phone_number
-    const { data: existing } = await supabase
-      .from("phone_numbers")
-      .select("id, phone_number")
-      .or(`id.eq.${phoneNumberId},phone_number.eq.${phoneNumberId}`)
-      .maybeSingle();
+    const { data: existing } = isValidUuid(cleanId)
+      ? await supabase
+          .from("phone_numbers")
+          .select("id, phone_number")
+          .eq("id", cleanId)
+          .maybeSingle()
+      : await supabase
+          .from("phone_numbers")
+          .select("id, phone_number")
+          .eq("phone_number", cleanId)
+          .maybeSingle();
 
     if (existing) {
       const { error: updateErr } = await supabase

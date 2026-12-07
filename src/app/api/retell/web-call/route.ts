@@ -3,6 +3,7 @@ import { canAccessAgent } from "@/lib/agent-auth";
 import { NextRequest, NextResponse } from 'next/server';
 import { createRetellWebCall } from '@/lib/retell-api';
 import { createServerSupabaseClient } from '@/lib/supabase-server';
+import { findAgentByIdentifier } from '@/lib/validators';
 
 export async function POST(req: NextRequest) {
   const auth = await requireAuth(req);
@@ -24,11 +25,11 @@ export async function POST(req: NextRequest) {
 
     try {
       const supabase = createServerSupabaseClient();
-      const { data: dbAgent } = await supabase
-        .from('agents')
-        .select('retell_agent_id')
-        .or(`id.eq.${targetAgentId},retell_agent_id.eq.${targetAgentId}`)
-        .single();
+      const dbAgent = await findAgentByIdentifier<{ retell_agent_id: string | null }>(
+        supabase,
+        targetAgentId,
+        'retell_agent_id'
+      );
 
       if (dbAgent?.retell_agent_id) {
         targetAgentId = dbAgent.retell_agent_id;

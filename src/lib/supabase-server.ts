@@ -2,7 +2,7 @@ import { createClient } from "@supabase/supabase-js";
 
 /**
  * Server-only Supabase client.
- * Uses the SERVICE ROLE key so it can bypass RLS and verify passwords.
+ * Requires SUPABASE_SERVICE_ROLE_KEY (never silently falls back to the public anon key).
  * NEVER import this file in client components.
  */
 export function createServerSupabaseClient() {
@@ -10,14 +10,11 @@ export function createServerSupabaseClient() {
     process.env.NEXT_PUBLIC_SUPABASE_URL ||
     process.env.SUPABASE_URL;
 
-  const serviceKey =
-    process.env.SUPABASE_SERVICE_ROLE_KEY ||
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
-    process.env.SUPABASE_ANON_KEY;
+  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
 
   if (!url || !serviceKey) {
     throw new Error(
-      "Missing NEXT_PUBLIC_SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY/NEXT_PUBLIC_SUPABASE_ANON_KEY env vars."
+      "CRITICAL: Missing NEXT_PUBLIC_SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY env vars."
     );
   }
 
@@ -28,9 +25,7 @@ export function createServerSupabaseClient() {
 
 /**
  * Server-only Supabase client for CDRs (Call Detail Records) table.
- * Uses dedicated CDRs credentials if provided, with fallback to main Supabase credentials.
  */
 export function createCdrsServerSupabaseClient() {
   return createServerSupabaseClient();
 }
-

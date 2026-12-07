@@ -6,6 +6,7 @@ import { verifyRequestJwt } from "@/lib/jwt-auth";
 import { createServerSupabaseClient } from "@/lib/supabase-server";
 import { getAppBaseUrl } from "@/utils/url-helper";
 import { rateLimit } from "@/lib/rate-limit";
+import { getClientIp } from "@/lib/request-ip";
 
 function escapeHtml(str: string): string {
   return String(str)
@@ -17,8 +18,8 @@ function escapeHtml(str: string): string {
 }
 
 export async function POST(req: NextRequest) {
-  const ip = req.headers.get("x-forwarded-for")?.split(",")[0].trim() || req.headers.get("x-real-ip") || "127.0.0.1";
-  const limitResult = await rateLimit(ip, 5, 60000);
+  const ip = getClientIp(req);
+  const limitResult = await rateLimit(`verify-send:${ip}`, 5, 60000);
   if (!limitResult.success) {
     return NextResponse.json({ error: "Too many verification email requests. Please wait a minute." }, { status: 429 });
   }
@@ -46,14 +47,16 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Email is already verified." }, { status: 400 });
     }
 
-    // 2. Generate a secure random verification token
+    // 2. Generate a secure random verification token with 24-hour expiry
     const token = crypto.randomUUID();
+    const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
 
-    // 3. Update token in the users database table
+    // 3. Update token & expiry in the users database table
     const { error: updateError } = await supabase
       .from("users")
       .update({
         email_verification_token: token,
+        email_verification_expires_at: expiresAt,
         updated_at: new Date().toISOString()
       })
       .eq("id", user.id);
@@ -222,11 +225,9 @@ export async function POST(req: NextRequest) {
     };
 
     const info = await transporter.sendMail(mailOptions);
-    console.log(`[verify-email/send] Sent verification email to ${user.email}. ID: ${info.messageId}`);
-
     return NextResponse.json({ success: true, messageId: info.messageId });
   } catch (err: any) {
     console.error("[verify-email/send] Error sending email:", err);
-    return NextResponse.json({ error: err?.message || "Internal server error" }, { status: 500 });
+    return NextResponse.json({ error: "Failed to send verification email." }, { status: 500 });
   }
 }

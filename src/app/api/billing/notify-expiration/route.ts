@@ -1,30 +1,32 @@
 // src/app/api/billing/notify-expiration/route.ts
+import crypto from "crypto";
 import { NextRequest, NextResponse } from "next/server";
 import nodemailer from "nodemailer";
 import { getAppBaseUrl } from "@/utils/url-helper";
+import { rateLimit } from "@/lib/rate-limit";
+import { getClientIp } from "@/lib/request-ip";
 
-// ── In-memory rate limiter: max 20 calls/minute per caller IP ──────────────
-const RATE_LIMIT = 20;
-const RATE_WINDOW_MS = 60_000;
-const callerHits = new Map<string, { count: number; resetAt: number }>();
-
-function isRateLimited(ip: string): boolean {
-  const now = Date.now();
-  const entry = callerHits.get(ip);
-  if (!entry || now > entry.resetAt) {
-    callerHits.set(ip, { count: 1, resetAt: now + RATE_WINDOW_MS });
-    return false;
-  }
-  entry.count += 1;
-  return entry.count > RATE_LIMIT;
+function escapeHtml(str: string): string {
+  return String(str)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
 }
-// ────────────────────────────────────────────────────────────────────────────
+
+function safeBearerMatch(authHeader: string | null, expectedSecret: string): boolean {
+  if (!authHeader || !expectedSecret) return false;
+  const expected = `Bearer ${expectedSecret}`;
+  const a = Buffer.from(authHeader, "utf8");
+  const b = Buffer.from(expected, "utf8");
+  if (a.length !== b.length) return false;
+  return crypto.timingSafeEqual(a, b);
+}
 
 export async function POST(req: NextRequest) {
   try {
-    console.log("[notify-expiration] Webhook request received.");
-    
-    // 1. Verify Secret Authorization Token from Webhook
+    // 1. Verify Secret Authorization Token (constant-time)
     const authHeader = req.headers.get("authorization");
     const webhookSecret = process.env.WEBHOOK_SECRET_KEY;
 
@@ -33,26 +35,20 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Server misconfiguration" }, { status: 500 });
     }
 
-    if (authHeader !== `Bearer ${webhookSecret}`) {
-      console.warn("[notify-expiration] Unauthorized webhook call attempt.");
+    if (!safeBearerMatch(authHeader, webhookSecret)) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
     // Rate limit by caller IP
-    const callerIp =
-      req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ??
-      req.headers.get("x-real-ip") ??
-      "unknown";
-    if (isRateLimited(callerIp)) {
-      console.warn(`[notify-expiration] Rate limit exceeded for IP: ${callerIp}`);
+    const callerIp = getClientIp(req);
+    const limitResult = await rateLimit(`notify-exp:${callerIp}`, 20, 60_000);
+    if (!limitResult.success) {
       return NextResponse.json({ error: "Too many requests" }, { status: 429 });
     }
 
     const { email, name, planName, endedAt, userId } = await req.json();
-    console.log(`[notify-expiration] Authorized webhook call. Payload: email=${email}, name=${name}, planName=${planName}, endedAt=${endedAt}, userId=${userId}`);
 
-    if (!email) {
-      console.warn("[notify-expiration] Missing email address in webhook payload.");
+    if (!email || typeof email !== "string") {
       return NextResponse.json({ error: "Missing email address in payload" }, { status: 400 });
     }
 
@@ -223,13 +219,13 @@ export async function POST(req: NextRequest) {
                 <div class="badge">Subscription Expired</div>
               </div>
               
-              <h1>Hello ${name || "Customer"},</h1>
+              <h1>Hello ${escapeHtml(name || "Customer")},</h1>
               <p>Your subscription to the CallAutomate platform has ended. To prevent any service interruption or limitation on your agents, please review your billing details and renew your plan.</p>
               
               <div class="plan-detail">
                 <div class="plan-row">
                   <span class="plan-label">Plan Name</span>
-                  <span class="plan-value">${planName || "Active Plan"}</span>
+                  <span class="plan-value">${escapeHtml(planName || "Active Plan")}</span>
                 </div>
                 <div class="plan-row">
                   <span class="plan-label">Expiration Date</span>
@@ -256,11 +252,10 @@ export async function POST(req: NextRequest) {
 
     // 5. Send Email
     const info = await transporter.sendMail(mailOptions);
-    console.log(`[notify-expiration] Expiration email successfully sent to ${email}. Message ID: ${info.messageId}`);
 
     return NextResponse.json({ success: true, messageId: info.messageId });
   } catch (err: any) {
     console.error("[notify-expiration] Internal server error handling webhook:", err);
-    return NextResponse.json({ error: err?.message || "Internal server error" }, { status: 500 });
+    return NextResponse.json({ error: "Internal server error" }, { status: 500 });
   }
 }

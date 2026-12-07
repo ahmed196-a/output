@@ -2,7 +2,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
 import { createServerSupabaseClient } from "@/lib/supabase-server";
-import { verifyRequestJwt, requireRole } from "@/lib/jwt-auth";
+import { verifyRequestJwt, requireRole, ROLE_PRIORITY } from "@/lib/jwt-auth";
+import { recordAdminAudit, revokeUserSessions } from "@/lib/admin-audit";
+import { getClientIp } from "@/lib/request-ip";
+import { isValidUuid } from "@/lib/validators";
 
 export async function POST(
   req: NextRequest,
@@ -10,25 +13,26 @@ export async function POST(
 ) {
   const { userId } = await params;
   const payload = await verifyRequestJwt(req);
-  if (!payload || !requireRole(payload, ["super_admin", "operations", "support", "finance"])) {
+
+  // M-2: Only super_admin and admin may directly reset another user's password (removed support/finance)
+  if (!payload) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
+  if (!requireRole(payload, ["super_admin", "admin"])) {
+    return NextResponse.json(
+      { error: "Forbidden: Only super_admin or admin can reset user passwords." },
+      { status: 403 }
+    );
+  }
 
-  const actorRole = payload.role;
-  const ROLE_PRIORITY: Record<string, number> = {
-    super_admin: 40,
-    operations: 30,
-    support: 20,
-    finance: 20,
-    reseller: 10,
-    user: 0,
-    member: 0,
-  };
+  if (!isValidUuid(userId)) {
+    return NextResponse.json({ error: "Invalid userId" }, { status: 400 });
+  }
 
   const supabase = createServerSupabaseClient();
   const { data: targetUser, error: targetError } = await supabase
     .from("users")
-    .select("role")
+    .select("id, role")
     .eq("id", userId)
     .single();
 
@@ -36,22 +40,22 @@ export async function POST(
     return NextResponse.json({ error: "Target user not found." }, { status: 404 });
   }
 
-  const actorPriority = ROLE_PRIORITY[actorRole] ?? 0;
+  const actorPriority = ROLE_PRIORITY[payload.role] ?? 0;
   const targetPriority = ROLE_PRIORITY[targetUser.role] ?? 0;
 
   if (actorPriority <= targetPriority) {
     return NextResponse.json(
-      { error: "Unauthorized: Cannot change the password of an equal or senior administrator." },
+      { error: "Forbidden: Cannot change the password of an equal or senior administrator." },
       { status: 403 }
     );
   }
 
-  const body = await req.json();
+  const body = await req.json().catch(() => ({}));
   const { newPassword } = body;
 
-  if (!newPassword || newPassword.length < 8) {
+  if (!newPassword || typeof newPassword !== "string" || newPassword.length < 8 || newPassword.length > 72) {
     return NextResponse.json(
-      { error: "Password must be at least 8 characters." },
+      { error: "Password must be between 8 and 72 characters." },
       { status: 400 }
     );
   }
@@ -63,10 +67,22 @@ export async function POST(
     .update({ password_hash: newHash, updated_at: new Date().toISOString() })
     .eq("id", userId);
 
-
   if (error) {
     return NextResponse.json({ error: "Failed to update password." }, { status: 500 });
   }
+
+  // H-5: Immediately revoke all active sessions of the target user
+  await revokeUserSessions(userId);
+
+  // M-2: Write immutable audit log
+  await recordAdminAudit({
+    actorId: payload.sub,
+    actorRole: payload.role,
+    action: "admin.user.password_reset",
+    targetUserId: userId,
+    metadata: { targetRole: targetUser.role },
+    ipAddress: getClientIp(req),
+  });
 
   return NextResponse.json({ success: true });
 }
